@@ -535,21 +535,21 @@ public class MainActivity extends Activity {
         back.setOnClickListener(v -> { voiceReader.stop(); showScreen(0); });
         bookTopRow.addView(back);
 
-        Button editBookBtn = makeBtn(tr("✎ Ред.", "✎ Edit"), Color.WHITE, Color.parseColor("#0E0F12"));
+        Button editBookBtn = makeBtn(tr("✎ Редактировать", "✎ Edit"), Color.WHITE, Color.parseColor("#0E0F12"));
         LinearLayout.LayoutParams ebLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         ebLp.rightMargin = dp(8);
         editBookBtn.setLayoutParams(ebLp);
         editBookBtn.setOnClickListener(v -> { voiceReader.stop(); openBookPageForEdit(); });
         bookTopRow.addView(editBookBtn);
 
-        Button tocBtn = makeBtn(tr("▤ Главы", "▤ Index"), Color.parseColor("#22252C"), Color.WHITE);
+        Button tocBtn = makeBtn(tr("▤ Главы", "▤ Chapters"), Color.parseColor("#22252C"), Color.WHITE);
         LinearLayout.LayoutParams tcLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         tcLp.rightMargin = dp(8);
         tocBtn.setLayoutParams(tcLp);
         tocBtn.setOnClickListener(v -> showTocDialog());
         bookTopRow.addView(tocBtn);
 
-        bookVoiceBtn = makeBtn(tr("♪ Голос", "♪ Voice"), Color.parseColor("#22252C"), Color.WHITE);
+        bookVoiceBtn = makeBtn(tr("♪ Озвучка", "♪ Voice"), Color.parseColor("#22252C"), Color.WHITE);
         LinearLayout.LayoutParams vcLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         vcLp.rightMargin = dp(8);
         bookVoiceBtn.setLayoutParams(vcLp);
@@ -559,7 +559,7 @@ public class MainActivity extends Activity {
         });
         bookTopRow.addView(bookVoiceBtn);
 
-        Button settingsBtn = makeBtn(tr("⚙ Опции", "⚙ Opts"), Color.parseColor("#22252C"), Color.WHITE);
+        Button settingsBtn = makeBtn(tr("⚙ Настройки", "⚙ Settings"), Color.parseColor("#22252C"), Color.WHITE);
         settingsBtn.setOnClickListener(v -> showBookSettingsDialog());
         bookTopRow.addView(settingsBtn);
 
@@ -763,14 +763,15 @@ public class MainActivity extends Activity {
         back.setOnClickListener(v -> { saveCurrentOverlay(); showScreen(0); });
         readTopRow.addView(back);
 
-        Button editBtn = makeBtn(tr("✎ Ред.", "✎ Edit"), Color.WHITE, Color.parseColor("#0E0F12"));
-        LinearLayout.LayoutParams editLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        Button editBtn = makeBtn(tr("✎ Редактировать", "✎ Edit"), Color.WHITE, Color.parseColor("#0E0F12"));
+        LinearLayout.LayoutParams editLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         editLp.rightMargin = dp(8);
         editBtn.setLayoutParams(editLp);
         editBtn.setOnClickListener(v -> setCanvasEditMode(true));
         readTopRow.addView(editBtn);
 
-        Button saveReadBtn = makeBtn(tr("↓ Сохр.", "↓ Save"), Color.parseColor("#22252C"), Color.WHITE);
+        Button saveReadBtn = makeBtn(tr("↓ Сохранить", "↓ Save"), Color.parseColor("#22252C"), Color.WHITE);
+        saveReadBtn.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         saveReadBtn.setOnClickListener(v -> showSaveDialog());
         readTopRow.addView(saveReadBtn);
 
@@ -868,7 +869,7 @@ public class MainActivity extends Activity {
         zp.setOnClickListener(v -> annotateView.setZoom(annotateView.getZoom() + 0.25f));
         editTopRow.addView(zp);
 
-        Button saveEditBtn = makeBtn(tr("↓ Сохр.", "↓ Save"), Color.parseColor("#22252C"), Color.WHITE);
+        Button saveEditBtn = makeBtn(tr("↓ Сохранить", "↓ Save"), Color.parseColor("#22252C"), Color.WHITE);
         saveEditBtn.setOnClickListener(v -> showSaveDialog());
         editTopRow.addView(saveEditBtn);
 
@@ -881,12 +882,12 @@ public class MainActivity extends Activity {
         elementBar.setPadding(0, dp(8), 0, 0);
 
         inlineEdit = new android.widget.EditText(this);
-        inlineEdit.setHint(tr("Введите текст (виден сразу на странице)...", "Type text (live on page)..."));
+        inlineEdit.setHint(tr("Введите текст...", "Type text..."));
         inlineEdit.setHintTextColor(Color.parseColor("#8E8E93"));
         inlineEdit.setTextColor(Color.WHITE);
         inlineEdit.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
         inlineEdit.setSingleLine(true);
-        inlineEdit.setBackground(pillBg(Color.parseColor("#2A2D38"), 10, Color.argb(45, 255, 255, 255)));
+        inlineEdit.setBackground(pillBg(Color.parseColor("#22252C"), 10, Color.argb(45, 255, 255, 255)));
         inlineEdit.setPadding(dp(12), dp(8), dp(12), dp(8));
         inlineEdit.addTextChangedListener(new android.text.TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int st, int c, int a) {}
@@ -905,8 +906,8 @@ public class MainActivity extends Activity {
 
         final String[] fontNames = {"Sans", "Bold", "Курсив", "Serif"};
         final int[] curFont = {0};
-        elemFontBtn = makeBtn("Шрифт: Sans", Color.parseColor("#2A2D38"), Color.WHITE);
-        LinearLayout.LayoutParams efLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        elemFontBtn = makeBtn("Шрифт: Sans", Color.parseColor("#22252C"), Color.WHITE);
+        LinearLayout.LayoutParams efLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.3f);
         efLp.rightMargin = dp(6);
         elemFontBtn.setLayoutParams(efLp);
         elemFontBtn.setOnClickListener(v -> {
@@ -916,21 +917,22 @@ public class MainActivity extends Activity {
         });
         elemProps.addView(elemFontBtn);
 
-        Button eSm = makeBtn("A−", Color.parseColor("#2A2D38"), Color.WHITE);
-        LinearLayout.LayoutParams esmLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        Button eSm = makeBtn("A−", Color.parseColor("#22252C"), Color.WHITE);
+        LinearLayout.LayoutParams esmLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.7f);
         esmLp.rightMargin = dp(6);
         eSm.setLayoutParams(esmLp);
         eSm.setOnClickListener(v -> annotateView.changeSelectedSize(-4f));
         elemProps.addView(eSm);
 
-        Button eLg = makeBtn("A+", Color.parseColor("#2A2D38"), Color.WHITE);
-        LinearLayout.LayoutParams elgLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        Button eLg = makeBtn("A+", Color.parseColor("#22252C"), Color.WHITE);
+        LinearLayout.LayoutParams elgLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.7f);
         elgLp.rightMargin = dp(6);
         eLg.setLayoutParams(elgLp);
         eLg.setOnClickListener(v -> annotateView.changeSelectedSize(4f));
         elemProps.addView(eLg);
 
-        Button eOk = makeBtn("✓", Color.parseColor("#16A34A"), Color.WHITE);
+        Button eOk = makeBtn(tr("Применить", "Apply"), Color.WHITE, Color.parseColor("#0E0F12"));
+        eOk.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.1f));
         eOk.setOnClickListener(v -> {
             hideKeyboard();
             annotateView.deselectElement();

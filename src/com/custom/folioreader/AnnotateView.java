@@ -384,21 +384,27 @@ public class AnnotateView extends View {
 
     private void computeItemViewBounds(AnnotItem it, RectF out) {
         float scale = dstRect.width() / Math.max(1f, bgBitmap.getWidth());
+        float pad = 34f;
+        float minW = 148f;
+        float minH = 92f;
         if (it.type == TOOL_TEXT) {
             Paint tp = new Paint(Paint.ANTI_ALIAS_FLAG);
             tp.setTextSize(it.size);
             tp.setTypeface(fontFor(it.fontIdx));
             String s = (it.text == null || it.text.isEmpty()) ? "Текст" : it.text;
-            float tw = Math.max(60f, tp.measureText(s));
-            float th = it.size * 1.2f;
-            float vx = toViewX(it.x);
-            float vy = toViewY(it.y);
-            out.set(vx - 14f, vy - th * scale - 10f, vx + tw * scale + 14f, vy + 14f);
+            float tw = tp.measureText(s) * scale;
+            float th = it.size * 1.2f * scale;
+            float cx = toViewX(it.x) + tw * 0.5f;
+            float cy = toViewY(it.y) - th * 0.42f;
+            float halfW = Math.max(minW * 0.5f, tw * 0.5f + pad);
+            float halfH = Math.max(minH * 0.5f, th * 0.5f + pad);
+            out.set(cx - halfW, cy - halfH, cx + halfW, cy + halfH);
         } else {
             float vx = toViewX(it.x);
             float vy = toViewY(it.y);
-            float vr = Math.max(26f, it.size * scale + 12f);
-            out.set(vx - vr, vy - vr, vx + vr, vy + vr);
+            float halfW = Math.max(minW * 0.5f, it.size * scale + pad);
+            float halfH = Math.max(minH * 0.5f, it.size * scale + pad);
+            out.set(vx - halfW, vy - halfH, vx + halfW, vy + halfH);
         }
     }
 
