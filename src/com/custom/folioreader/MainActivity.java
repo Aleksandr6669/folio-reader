@@ -71,6 +71,9 @@ public class MainActivity extends Activity {
     private BookPageView bookPageView;
     private LinearLayout bookTopBar, bookBotBar;
     private TextView bookTitleTxt, bookPageLbl;
+    private Button bookVoiceBtn;
+    private VoiceReader voiceReader;
+    private boolean langEn = false;
     private JSONArray currentChapters;
     private int currentChapterIdx = 0;
 
@@ -107,6 +110,29 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         prefs = getSharedPreferences("folio_prefs", MODE_PRIVATE);
+        langEn = prefs.getBoolean("lang_en", false);
+
+        voiceReader = new VoiceReader(this);
+        voiceReader.setEngine(prefs.getInt("tts_engine", VoiceReader.ENGINE_ONLINE));
+        voiceReader.setSpeed(prefs.getFloat("tts_speed", 1.0f));
+        voiceReader.setListener(new VoiceReader.Listener() {
+            @Override
+            public void onStateChanged(boolean playing) {
+                if (bookVoiceBtn != null) {
+                    bookVoiceBtn.setText(playing ? tr("⏸ Стоп", "⏸ Stop") : tr("🔊 Озвучка", "🔊 Read"));
+                    bookVoiceBtn.setBackground(pillBg(playing ? Color.parseColor("#DC2626") : Color.parseColor("#2A2D38"), 12, Color.argb(35, 255, 255, 255)));
+                }
+            }
+            @Override
+            public void onPageFinished() {
+                if (bookPageView != null && bookPageView.hasNextPage()) {
+                    bookPageView.flipPage(1);
+                    bookPageView.postDelayed(() -> voiceReader.speak(bookPageView.getCurrentPageText()), 420);
+                } else {
+                    voiceReader.stop();
+                }
+            }
+        });
 
         root = new FrameLayout(this);
         root.setBackgroundColor(Color.parseColor("#111216"));
@@ -491,6 +517,8 @@ public class MainActivity extends Activity {
         bookTitleTxt.setPadding(dp(8), 0, dp(8), dp(6));
         bookTopBar.addView(bookTitleTxt, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
+        HorizontalScrollView bookActScroll = new HorizontalScrollView(this);
+        bookActScroll.setHorizontalScrollBarEnabled(false);
         LinearLayout bookTopRow = new LinearLayout(this);
         bookTopRow.setOrientation(LinearLayout.HORIZONTAL);
         bookTopRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -499,28 +527,39 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams bkLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         bkLp.rightMargin = dp(8);
         back.setLayoutParams(bkLp);
-        back.setOnClickListener(v -> showScreen(0));
+        back.setOnClickListener(v -> { voiceReader.stop(); showScreen(0); });
         bookTopRow.addView(back);
 
         Button editBookBtn = makeBtn("✏️", Color.parseColor("#007AFF"), Color.WHITE);
         LinearLayout.LayoutParams ebLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         ebLp.rightMargin = dp(8);
         editBookBtn.setLayoutParams(ebLp);
-        editBookBtn.setOnClickListener(v -> openBookPageForEdit());
+        editBookBtn.setOnClickListener(v -> { voiceReader.stop(); openBookPageForEdit(); });
         bookTopRow.addView(editBookBtn);
 
-        Button tocBtn = makeBtn("Главы", Color.parseColor("#2A2D38"), Color.WHITE);
+        Button tocBtn = makeBtn(tr("Главы", "Chapters"), Color.parseColor("#2A2D38"), Color.WHITE);
         LinearLayout.LayoutParams tcLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         tcLp.rightMargin = dp(8);
         tocBtn.setLayoutParams(tcLp);
         tocBtn.setOnClickListener(v -> showTocDialog());
         bookTopRow.addView(tocBtn);
 
-        Button aaBtn = makeBtn("Aa", Color.parseColor("#2A2D38"), Color.WHITE);
-        aaBtn.setOnClickListener(v -> showBookAppearanceDialog());
-        bookTopRow.addView(aaBtn);
+        bookVoiceBtn = makeBtn(tr("🔊 Озвучка", "🔊 Read"), Color.parseColor("#2A2D38"), Color.WHITE);
+        LinearLayout.LayoutParams vcLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        vcLp.rightMargin = dp(8);
+        bookVoiceBtn.setLayoutParams(vcLp);
+        bookVoiceBtn.setOnClickListener(v -> {
+            if (voiceReader.isPlaying()) voiceReader.stop();
+            else voiceReader.speak(bookPageView.getCurrentPageText());
+        });
+        bookTopRow.addView(bookVoiceBtn);
 
-        bookTopBar.addView(bookTopRow);
+        Button settingsBtn = makeBtn(tr("⚙️ Настройки", "⚙️ Settings"), Color.parseColor("#2A2D38"), Color.WHITE);
+        settingsBtn.setOnClickListener(v -> showBookSettingsDialog());
+        bookTopRow.addView(settingsBtn);
+
+        bookActScroll.addView(bookTopRow);
+        bookTopBar.addView(bookActScroll);
         bookTopBar.setVisibility(View.GONE);
         bookView.addView(bookTopBar, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP));
@@ -529,10 +568,10 @@ public class MainActivity extends Activity {
         bookBotBar = new LinearLayout(this);
         bookBotBar.setOrientation(LinearLayout.HORIZONTAL);
         bookBotBar.setGravity(Gravity.CENTER_VERTICAL);
-        bookBotBar.setBackgroundColor(Color.argb(235, 20, 22, 28));
+        bookBotBar.setBackgroundColor(Color.argb(244, 20, 22, 28));
         bookBotBar.setPadding(dp(20), dp(10), dp(20), dp(12));
 
-        Button prevP = makeBtn("← Назад", Color.parseColor("#2A2D38"), Color.WHITE);
+        Button prevP = makeBtn(tr("← Назад", "← Prev"), Color.parseColor("#2A2D38"), Color.WHITE);
         prevP.setOnClickListener(v -> bookPageView.flipPage(-1));
         bookBotBar.addView(prevP);
 
@@ -542,7 +581,7 @@ public class MainActivity extends Activity {
         bookPageLbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
         bookBotBar.addView(bookPageLbl, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        Button nextP = makeBtn("Вперёд →", Color.parseColor("#2A2D38"), Color.WHITE);
+        Button nextP = makeBtn(tr("Вперёд →", "Next →"), Color.parseColor("#2A2D38"), Color.WHITE);
         nextP.setOnClickListener(v -> bookPageView.flipPage(1));
         bookBotBar.addView(nextP);
 
@@ -550,15 +589,19 @@ public class MainActivity extends Activity {
         bookView.addView(bookBotBar, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
     }
 
+    private String tr(String ru, String en) {
+        return langEn ? en : ru;
+    }
+
     private void showTocDialog() {
         if (currentChapters == null || currentChapters.length() == 0) return;
         String[] titles = new String[currentChapters.length()];
         for (int i = 0; i < currentChapters.length(); i++) {
             JSONObject ch = currentChapters.optJSONObject(i);
-            titles[i] = (i + 1) + ". " + (ch != null ? ch.optString("title", "Глава " + (i + 1)) : ("Глава " + (i + 1)));
+            titles[i] = (i + 1) + ". " + (ch != null ? ch.optString("title", tr("Глава ", "Chapter ") + (i + 1)) : (tr("Глава ", "Chapter ") + (i + 1)));
         }
         new AlertDialog.Builder(this)
-                .setTitle("Оглавление")
+                .setTitle(tr("Оглавление", "Chapters"))
                 .setItems(titles, (d, which) -> {
                     currentChapterIdx = which;
                     loadCurrentChapter(0);
@@ -572,17 +615,18 @@ public class MainActivity extends Activity {
         bookPageView.setHtmlContent(ch != null ? ch.optString("html", "") : "", page);
     }
 
-    private void showBookAppearanceDialog() {
+    private void showBookSettingsDialog() {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(20), dp(14), dp(20), dp(10));
 
+        // 1. Font size row
         LinearLayout fontRow = new LinearLayout(this);
         fontRow.setOrientation(LinearLayout.HORIZONTAL);
         fontRow.setGravity(Gravity.CENTER_VERTICAL);
-        Button fm = makeBtn("A− Меньше", Color.parseColor("#2A2D38"), Color.WHITE);
+        Button fm = makeBtn(tr("A− Меньше", "A− Smaller"), Color.parseColor("#2A2D38"), Color.WHITE);
         fm.setOnClickListener(v -> bookPageView.changeFontSize(-2f));
-        Button fp = makeBtn("A+ Больше", Color.parseColor("#2A2D38"), Color.WHITE);
+        Button fp = makeBtn(tr("A+ Больше", "A+ Larger"), Color.parseColor("#2A2D38"), Color.WHITE);
         fp.setOnClickListener(v -> bookPageView.changeFontSize(2f));
         LinearLayout.LayoutParams lp1 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         lp1.rightMargin = dp(8);
@@ -590,22 +634,82 @@ public class MainActivity extends Activity {
         fontRow.addView(fp, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         box.addView(fontRow);
 
-        Button styleBtn = makeBtn("Шрифт: Serif / Sans", Color.parseColor("#2A2D38"), Color.WHITE);
+        // 2. Font family
+        Button styleBtn = makeBtn(tr("Шрифт: Serif / Sans", "Font: Serif / Sans"), Color.parseColor("#2A2D38"), Color.WHITE);
         LinearLayout.LayoutParams stLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        stLp.topMargin = dp(10);
+        stLp.topMargin = dp(8);
         styleBtn.setOnClickListener(v -> bookPageView.toggleFont());
         box.addView(styleBtn, stLp);
 
-        Button paperBtn = makeBtn("Бумага / Белая / Ночь", Color.parseColor("#2A2D38"), Color.WHITE);
+        // 3. Paper theme
+        Button paperBtn = makeBtn(tr("Бумага / Белая / Ночь", "Paper / White / Night"), Color.parseColor("#2A2D38"), Color.WHITE);
         LinearLayout.LayoutParams ppLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        ppLp.topMargin = dp(10);
-        paperBtn.setOnClickListener(v -> paperBtn.setText("Тема: " + bookPageView.cycleTheme()));
+        ppLp.topMargin = dp(8);
+        paperBtn.setOnClickListener(v -> paperBtn.setText(tr("Тема: ", "Theme: ") + bookPageView.cycleTheme()));
         box.addView(paperBtn, ppLp);
 
+        // 4. Voice Engine (Online Natural vs Device/3rd-party TTS)
+        Button engBtn = makeBtn(
+                voiceReader.getEngine() == VoiceReader.ENGINE_ONLINE
+                        ? tr("🔊 Голос: Онлайн (естественный)", "🔊 Voice: Online (Natural)")
+                        : tr("🔊 Голос: Устройство / сторонний TTS", "🔊 Voice: Device / 3rd-party TTS"),
+                Color.parseColor("#007AFF"), Color.WHITE);
+        LinearLayout.LayoutParams enLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        enLp.topMargin = dp(12);
+        engBtn.setOnClickListener(v -> {
+            int next = voiceReader.getEngine() == VoiceReader.ENGINE_ONLINE ? VoiceReader.ENGINE_DEVICE : VoiceReader.ENGINE_ONLINE;
+            voiceReader.setEngine(next);
+            prefs.edit().putInt("tts_engine", next).apply();
+            engBtn.setText(next == VoiceReader.ENGINE_ONLINE
+                    ? tr("🔊 Голос: Онлайн (естественный)", "🔊 Voice: Online (Natural)")
+                    : tr("🔊 Голос: Устройство / сторонний TTS", "🔊 Voice: Device / 3rd-party TTS"));
+        });
+        box.addView(engBtn, enLp);
+
+        // 5. Voice Speed
+        float[] speeds = {0.8f, 1.0f, 1.25f, 1.5f};
+        Button spdBtn = makeBtn(tr("Скорость речи: ", "Speech speed: ") + voiceReader.getSpeed() + "x", Color.parseColor("#2A2D38"), Color.WHITE);
+        LinearLayout.LayoutParams spLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        spLp.topMargin = dp(8);
+        spdBtn.setOnClickListener(v -> {
+            int idx = 1;
+            for (int i = 0; i < speeds.length; i++) if (Math.abs(speeds[i] - voiceReader.getSpeed()) < 0.05f) idx = i;
+            float ns = speeds[(idx + 1) % speeds.length];
+            voiceReader.setSpeed(ns);
+            prefs.edit().putFloat("tts_speed", ns).apply();
+            spdBtn.setText(tr("Скорость речи: ", "Speech speed: ") + ns + "x");
+        });
+        box.addView(spdBtn, spLp);
+
+        // 6. System / 3rd-party TTS engines settings
+        Button sysTtsBtn = makeBtn(tr("Установить / выбрать сторонний TTS", "Install / Pick 3rd-party TTS"), Color.parseColor("#2A2D38"), Color.WHITE);
+        LinearLayout.LayoutParams syLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        syLp.topMargin = dp(8);
+        sysTtsBtn.setOnClickListener(v -> {
+            try {
+                startActivity(new Intent("com.android.settings.TTS_SETTINGS"));
+            } catch (Exception e) {
+                Toast.makeText(this, tr("Откройте Настройки → Синтез речи", "Open Settings → Text-to-Speech"), Toast.LENGTH_LONG).show();
+            }
+        });
+        box.addView(sysTtsBtn, syLp);
+
+        // 7. Language RU / EN
+        Button langBtn = makeBtn(langEn ? "Language: English (Switch to Русский)" : "Язык: Русский (Switch to English)", Color.parseColor("#2A2D38"), Color.WHITE);
+        LinearLayout.LayoutParams lgLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lgLp.topMargin = dp(12);
+        langBtn.setOnClickListener(v -> {
+            langEn = !langEn;
+            prefs.edit().putBoolean("lang_en", langEn).apply();
+            Toast.makeText(this, langEn ? "Language: English" : "Язык: Русский", Toast.LENGTH_SHORT).show();
+            recreate();
+        });
+        box.addView(langBtn, lgLp);
+
         new AlertDialog.Builder(this)
-                .setTitle("Оформление книги")
+                .setTitle(tr("Настройки чтения и озвучки", "Reading & Voice Settings"))
                 .setView(box)
-                .setPositiveButton("Готово", null)
+                .setPositiveButton(tr("Готово", "Done"), null)
                 .show();
     }
 
@@ -1376,6 +1480,7 @@ public class MainActivity extends Activity {
             return;
         }
         if (libraryView.getVisibility() != View.VISIBLE) {
+            if (voiceReader != null) voiceReader.stop();
             if (canvasView.getVisibility() == View.VISIBLE) saveCurrentOverlay();
             showScreen(0);
             refreshLibrary();
@@ -1393,6 +1498,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (voiceReader != null) voiceReader.destroy();
         closePdf();
         super.onDestroy();
     }
