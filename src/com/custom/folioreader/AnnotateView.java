@@ -5,7 +5,6 @@ import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
-import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PorterDuff;
@@ -21,47 +20,60 @@ import java.util.List;
 
 public class AnnotateView extends View {
     public static final int TOOL_PAN = 0;
-    public static final int TOOL_PEN = 1;
-    public static final int TOOL_HIGHLIGHT = 2;
-    public static final int TOOL_TEXT = 3;
-    public static final int TOOL_CHECK = 4;
-    public static final int TOOL_CROSS = 5;
-    public static final int TOOL_CIRCLE = 6;
-    public static final int TOOL_ERASER = 7;
+    public static final int TOOL_PEN = 1;       // Smooth fountain/cursive pen
+    public static final int TOOL_PENCIL = 2;    // Fine sharp pencil
+    public static final int TOOL_HIGHLIGHT = 3; // Semi-transparent marker
+    public static final int TOOL_TEXT = 4;      // Typed text
+    public static final int TOOL_CHECK = 5;     // ✓ Checkmark stamp
+    public static final int TOOL_CROSS = 6;     // ✕ Cross stamp
+    public static final int TOOL_CIRCLE = 7;    // ○ Circle stamp
+    public static final int TOOL_LINE = 8;      // Straight underline / line
+    public static final int TOOL_RECT = 9;      // Rectangle box
+    public static final int TOOL_ERASER = 10;   // Eraser
 
     private Bitmap bgBitmap;
     private Bitmap overlayBitmap;
     private Canvas overlayCanvas;
     private final List<Bitmap> undoStack = new ArrayList<>();
+    private final List<Bitmap> redoStack = new ArrayList<>();
 
-    private int tool = TOOL_PAN;
-    private int color = Color.parseColor("#EF4444");
-    private float strokeWidth = 8f;
+    private int tool = TOOL_PEN;
+    private int color = Color.parseColor("#1D4ED8"); // Classic blue pen default
+    private float strokeWidth = 6f;
     private float zoom = 1.0f;
     private float panX = 0f, panY = 0f;
 
+    private float startBmpX, startBmpY, curBmpX, curBmpY;
     private float lastTouchX, lastTouchY;
+    private boolean draggingShape = false;
     private Path currentPath;
+
     private final Paint drawPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint previewPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint bmpPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
     private final RectF dstRect = new RectF();
     private Runnable onModifiedListener;
 
     public AnnotateView(Context ctx) {
         super(ctx);
-        setBackgroundColor(Color.parseColor("#1C1C1E"));
+        setBackgroundColor(Color.parseColor("#E5E5EA")); // Clean Apple Books / Preview canvas gray
         drawPaint.setStyle(Paint.Style.STROKE);
         drawPaint.setStrokeCap(Paint.Cap.ROUND);
         drawPaint.setStrokeJoin(Paint.Join.ROUND);
+        previewPaint.setStyle(Paint.Style.STROKE);
+        previewPaint.setStrokeCap(Paint.Cap.ROUND);
+        previewPaint.setStrokeJoin(Paint.Join.ROUND);
     }
 
     public void setOnModifiedListener(Runnable r) { this.onModifiedListener = r; }
     public void setTool(int t) { this.tool = t; }
     public int getTool() { return tool; }
     public void setColor(int c) { this.color = c; }
+    public int getColor() { return color; }
     public void setStrokeWidth(float w) { this.strokeWidth = w; }
+    public float getStrokeWidth() { return strokeWidth; }
     public void setZoom(float z) {
-        this.zoom = Math.max(0.6f, Math.min(3.5f, z));
+        this.zoom = Math.max(0.6f, Math.min(4.0f, z));
         invalidate();
     }
     public float getZoom() { return zoom; }
@@ -69,7 +81,7 @@ public class AnnotateView extends View {
     public void setPageBitmaps(Bitmap bg, Bitmap existingOverlay) {
         if (this.bgBitmap != null && !this.bgBitmap.isRecycled()) this.bgBitmap.recycle();
         this.bgBitmap = bg;
-        clearUndo();
+        clearHistory();
         if (bg != null) {
             overlayBitmap = Bitmap.createBitmap(bg.getWidth(), bg.getHeight(), Bitmap.Config.ARGB_8888);
             overlayCanvas = new Canvas(overlayBitmap);
@@ -88,24 +100,40 @@ public class AnnotateView extends View {
 
     private void pushUndo() {
         if (overlayBitmap == null) return;
-        if (undoStack.size() >= 15) {
+        for (Bitmap b : redoStack) if (!b.isRecycled()) b.recycle();
+        redoStack.clear();
+        if (undoStack.size() >= 20) {
             Bitmap old = undoStack.remove(0);
             if (!old.isRecycled()) old.recycle();
         }
         undoStack.add(overlayBitmap.copy(Bitmap.Config.ARGB_8888, true));
     }
 
-    private void clearUndo() {
+    private void clearHistory() {
         for (Bitmap b : undoStack) if (!b.isRecycled()) b.recycle();
+        for (Bitmap b : redoStack) if (!b.isRecycled()) b.recycle();
         undoStack.clear();
+        redoStack.clear();
     }
 
     public void undo() {
         if (undoStack.isEmpty() || overlayBitmap == null) return;
+        redoStack.add(overlayBitmap.copy(Bitmap.Config.ARGB_8888, true));
         Bitmap prev = undoStack.remove(undoStack.size() - 1);
         overlayBitmap.eraseColor(Color.TRANSPARENT);
         overlayCanvas.drawBitmap(prev, 0, 0, null);
         prev.recycle();
+        notifyModified();
+        invalidate();
+    }
+
+    public void redo() {
+        if (redoStack.isEmpty() || overlayBitmap == null) return;
+        undoStack.add(overlayBitmap.copy(Bitmap.Config.ARGB_8888, true));
+        Bitmap next = redoStack.remove(redoStack.size() - 1);
+        overlayBitmap.eraseColor(Color.TRANSPARENT);
+        overlayCanvas.drawBitmap(next, 0, 0, null);
+        next.recycle();
         notifyModified();
         invalidate();
     }
@@ -126,7 +154,7 @@ public class AnnotateView extends View {
         if (bgBitmap == null || getWidth() == 0 || getHeight() == 0) return;
         float vw = getWidth(), vh = getHeight();
         float bw = bgBitmap.getWidth(), bh = bgBitmap.getHeight();
-        float baseScale = Math.min((vw - 32f) / bw, (vh - 32f) / bh);
+        float baseScale = Math.min((vw - 24f) / bw, (vh - 24f) / bh);
         float dw = bw * baseScale * zoom;
         float dh = bh * baseScale * zoom;
         float left = (vw - dw) / 2f + panX;
@@ -137,9 +165,14 @@ public class AnnotateView extends View {
     private float toBmpX(float vx) {
         return (vx - dstRect.left) * (bgBitmap.getWidth() / Math.max(1f, dstRect.width()));
     }
-
     private float toBmpY(float vy) {
         return (vy - dstRect.top) * (bgBitmap.getHeight() / Math.max(1f, dstRect.height()));
+    }
+    private float toViewX(float bx) {
+        return dstRect.left + bx * (dstRect.width() / Math.max(1f, bgBitmap.getWidth()));
+    }
+    private float toViewY(float by) {
+        return dstRect.top + by * (dstRect.height() / Math.max(1f, bgBitmap.getHeight()));
     }
 
     @Override
@@ -147,13 +180,24 @@ public class AnnotateView extends View {
         super.onDraw(canvas);
         if (bgBitmap == null) return;
         computeDstRect();
-        // Subtle paper shadow
         Paint shadow = new Paint(Paint.ANTI_ALIAS_FLAG);
-        shadow.setColor(Color.argb(90, 0, 0, 0));
-        canvas.drawRect(dstRect.left + 6, dstRect.top + 8, dstRect.right + 6, dstRect.bottom + 8, shadow);
+        shadow.setColor(Color.argb(45, 0, 0, 0));
+        canvas.drawRect(dstRect.left + 4, dstRect.top + 6, dstRect.right + 4, dstRect.bottom + 6, shadow);
         canvas.drawBitmap(bgBitmap, null, dstRect, bmpPaint);
         if (overlayBitmap != null) {
             canvas.drawBitmap(overlayBitmap, null, dstRect, bmpPaint);
+        }
+        // Live preview for straight line / rectangle
+        if (draggingShape) {
+            previewPaint.setColor(color);
+            previewPaint.setStrokeWidth(Math.max(2f, strokeWidth * (dstRect.width() / Math.max(1f, bgBitmap.getWidth()))));
+            float sx = toViewX(startBmpX), sy = toViewY(startBmpY);
+            float ex = toViewX(curBmpX), ey = toViewY(curBmpY);
+            if (tool == TOOL_LINE) {
+                canvas.drawLine(sx, sy, ex, ey, previewPaint);
+            } else if (tool == TOOL_RECT) {
+                canvas.drawRect(Math.min(sx, ex), Math.min(sy, ey), Math.max(sx, ex), Math.max(sy, ey), previewPaint);
+            }
         }
     }
 
@@ -163,6 +207,7 @@ public class AnnotateView extends View {
         computeDstRect();
         float vx = e.getX(), vy = e.getY();
 
+        // Allow 2-finger pan/scroll anytime, or 1-finger in PAN mode
         if (tool == TOOL_PAN) {
             if (e.getAction() == MotionEvent.ACTION_DOWN) {
                 lastTouchX = vx; lastTouchY = vy;
@@ -176,7 +221,9 @@ public class AnnotateView extends View {
         }
 
         float bx = toBmpX(vx), by = toBmpY(vy);
-        if (e.getAction() == MotionEvent.ACTION_DOWN) {
+        int action = e.getAction();
+
+        if (action == MotionEvent.ACTION_DOWN) {
             if (tool == TOOL_TEXT) {
                 promptAndDrawText(bx, by);
                 return true;
@@ -188,26 +235,57 @@ public class AnnotateView extends View {
                 invalidate();
                 return true;
             }
+            if (tool == TOOL_LINE || tool == TOOL_RECT) {
+                startBmpX = bx; startBmpY = by;
+                curBmpX = bx; curBmpY = by;
+                draggingShape = true;
+                invalidate();
+                return true;
+            }
             pushUndo();
             currentPath = new Path();
             currentPath.moveTo(bx, by);
             lastTouchX = bx; lastTouchY = by;
             return true;
-        } else if (e.getAction() == MotionEvent.ACTION_MOVE && currentPath != null) {
-            currentPath.quadTo(lastTouchX, lastTouchY, (bx + lastTouchX) / 2f, (by + lastTouchY) / 2f);
-            lastTouchX = bx; lastTouchY = by;
-            applyPaintForTool();
-            overlayCanvas.drawPath(currentPath, drawPaint);
-            invalidate();
-            return true;
-        } else if (e.getAction() == MotionEvent.ACTION_UP && currentPath != null) {
-            currentPath.lineTo(bx, by);
-            applyPaintForTool();
-            overlayCanvas.drawPath(currentPath, drawPaint);
-            currentPath = null;
-            notifyModified();
-            invalidate();
-            return true;
+        } else if (action == MotionEvent.ACTION_MOVE) {
+            if (draggingShape) {
+                curBmpX = bx; curBmpY = by;
+                invalidate();
+                return true;
+            }
+            if (currentPath != null) {
+                // Smooth quadratic Bezier for natural cursive handwriting with stylus
+                currentPath.quadTo(lastTouchX, lastTouchY, (bx + lastTouchX) / 2f, (by + lastTouchY) / 2f);
+                lastTouchX = bx; lastTouchY = by;
+                applyPaintForTool();
+                overlayCanvas.drawPath(currentPath, drawPaint);
+                invalidate();
+                return true;
+            }
+        } else if (action == MotionEvent.ACTION_UP) {
+            if (draggingShape) {
+                draggingShape = false;
+                pushUndo();
+                applyPaintForTool();
+                if (tool == TOOL_LINE) {
+                    overlayCanvas.drawLine(startBmpX, startBmpY, bx, by, drawPaint);
+                } else if (tool == TOOL_RECT) {
+                    overlayCanvas.drawRect(Math.min(startBmpX, bx), Math.min(startBmpY, by),
+                            Math.max(startBmpX, bx), Math.max(startBmpY, by), drawPaint);
+                }
+                notifyModified();
+                invalidate();
+                return true;
+            }
+            if (currentPath != null) {
+                currentPath.lineTo(bx, by);
+                applyPaintForTool();
+                overlayCanvas.drawPath(currentPath, drawPaint);
+                currentPath = null;
+                notifyModified();
+                invalidate();
+                return true;
+            }
         }
         return true;
     }
@@ -217,11 +295,15 @@ public class AnnotateView extends View {
         drawPaint.setAlpha(255);
         if (tool == TOOL_ERASER) {
             drawPaint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.CLEAR));
-            drawPaint.setStrokeWidth(strokeWidth * 4.5f);
+            drawPaint.setStrokeWidth(strokeWidth * 5f);
         } else if (tool == TOOL_HIGHLIGHT) {
             drawPaint.setColor(color);
-            drawPaint.setAlpha(75);
-            drawPaint.setStrokeWidth(strokeWidth * 4.5f);
+            drawPaint.setAlpha(72);
+            drawPaint.setStrokeWidth(strokeWidth * 5f);
+        } else if (tool == TOOL_PENCIL) {
+            drawPaint.setColor(color);
+            drawPaint.setAlpha(215);
+            drawPaint.setStrokeWidth(Math.max(2f, strokeWidth * 0.55f));
         } else {
             drawPaint.setColor(color);
             drawPaint.setStrokeWidth(strokeWidth);
@@ -232,10 +314,10 @@ public class AnnotateView extends View {
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         p.setStyle(Paint.Style.STROKE);
         p.setColor(color);
-        p.setStrokeWidth(strokeWidth * 1.3f);
+        p.setStrokeWidth(Math.max(4f, strokeWidth * 1.25f));
         p.setStrokeCap(Paint.Cap.ROUND);
         p.setStrokeJoin(Paint.Join.ROUND);
-        float r = strokeWidth * 4.5f + 16f;
+        float r = strokeWidth * 4.2f + 14f;
         if (tool == TOOL_CHECK) {
             Path path = new Path();
             path.moveTo(x - r * 0.7f, y);
@@ -252,11 +334,11 @@ public class AnnotateView extends View {
 
     private void promptAndDrawText(float x, float y) {
         EditText input = new EditText(getContext());
-        input.setHint("Введите текст...");
+        input.setHint("Введите текст или ответ...");
         new AlertDialog.Builder(getContext())
-                .setTitle("Добавить текст")
+                .setTitle("Вставить текст")
                 .setView(input)
-                .setPositiveButton("Добавить", (d, w) -> {
+                .setPositiveButton("Вставить", (d, w) -> {
                     String txt = input.getText().toString().trim();
                     if (!txt.isEmpty()) {
                         pushUndo();

@@ -54,7 +54,7 @@ public class MainActivity extends Activity {
     private FrameLayout root;
     private LinearLayout libraryView;
     private FrameLayout bookView;
-    private LinearLayout canvasView;
+    private FrameLayout canvasView;
 
     // Library
     private ListView libList;
@@ -72,9 +72,14 @@ public class MainActivity extends Activity {
 
     // PDF / Image Annotator
     private AnnotateView annotateView;
+    private LinearLayout canvasTopPill;
+    private HorizontalScrollView canvasBotDock;
     private TextView canvasTitleTxt, pdfPageLbl;
     private LinearLayout pdfNavGroup;
     private final List<Button> toolButtons = new ArrayList<>();
+    private final float[] SIZES = {3f, 6f, 10f, 16f};
+    private final String[] SIZE_LABELS = {"XS", "S", "M", "L"};
+    private int sizeIdx = 1;
     private ParcelFileDescriptor pdfPfd;
     private PdfRenderer pdfRenderer;
     private int pdfPageIdx = 0;
@@ -427,80 +432,103 @@ public class MainActivity extends Activity {
         bookPageView.setHtmlContent(ch != null ? ch.optString("html", "") : "", page);
     }
 
-    // --- 3. NATIVE PDF & IMAGE ANNOTATOR ---
+    // --- 3. NATIVE PDF & IMAGE ANNOTATOR (FLOATING APPLE MARKUP OVERLAY) ---
     private void buildCanvasView() {
-        canvasView = new LinearLayout(this);
-        canvasView.setOrientation(LinearLayout.VERTICAL);
-        canvasView.setBackgroundColor(Color.parseColor("#111216"));
+        canvasView = new FrameLayout(this);
+        canvasView.setBackgroundColor(Color.parseColor("#E5E5EA"));
 
-        // Top bar
-        LinearLayout top = new LinearLayout(this);
-        top.setOrientation(LinearLayout.HORIZONTAL);
-        top.setGravity(Gravity.CENTER_VERTICAL);
-        top.setBackgroundColor(Color.parseColor("#161820"));
-        top.setPadding(dp(12), dp(10), dp(12), dp(10));
+        // Full-screen page underneath
+        annotateView = new AnnotateView(this);
+        annotateView.setOnModifiedListener(this::saveCurrentOverlay);
+        canvasView.addView(annotateView, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        Button back = makeBtn("← Библиотека", Color.parseColor("#2A2D38"), Color.WHITE);
+        // Floating top pill bar (OVER the page)
+        canvasTopPill = new LinearLayout(this);
+        canvasTopPill.setOrientation(LinearLayout.HORIZONTAL);
+        canvasTopPill.setGravity(Gravity.CENTER_VERTICAL);
+        canvasTopPill.setBackground(pillBg(Color.argb(232, 255, 255, 255), 22, Color.argb(35, 0, 0, 0)));
+        canvasTopPill.setPadding(dp(10), dp(6), dp(10), dp(6));
+        canvasTopPill.setElevation(dp(8));
+
+        Button back = makeBtn("←", Color.parseColor("#F2F2F7"), Color.parseColor("#1C1C1E"));
         back.setOnClickListener(v -> { saveCurrentOverlay(); showScreen(0); });
-        top.addView(back);
+        canvasTopPill.addView(back);
 
         canvasTitleTxt = new TextView(this);
-        canvasTitleTxt.setTextColor(Color.WHITE);
-        canvasTitleTxt.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
+        canvasTitleTxt.setTextColor(Color.parseColor("#1C1C1E"));
+        canvasTitleTxt.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
         canvasTitleTxt.setTypeface(Typeface.DEFAULT_BOLD);
         canvasTitleTxt.setSingleLine(true);
-        canvasTitleTxt.setPadding(dp(12), 0, dp(12), 0);
-        top.addView(canvasTitleTxt, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        canvasTitleTxt.setPadding(dp(10), 0, dp(10), 0);
+        canvasTopPill.addView(canvasTitleTxt, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         pdfNavGroup = new LinearLayout(this);
         pdfNavGroup.setOrientation(LinearLayout.HORIZONTAL);
         pdfNavGroup.setGravity(Gravity.CENTER_VERTICAL);
-        Button pPrev = makeBtn("←", Color.parseColor("#2A2D38"), Color.WHITE);
+        Button pPrev = makeBtn("‹", Color.parseColor("#F2F2F7"), Color.parseColor("#1C1C1E"));
         pPrev.setOnClickListener(v -> stepPdf(-1));
         pdfPageLbl = new TextView(this);
-        pdfPageLbl.setTextColor(Color.WHITE);
+        pdfPageLbl.setTextColor(Color.parseColor("#1C1C1E"));
+        pdfPageLbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
         pdfPageLbl.setPadding(dp(8), 0, dp(8), 0);
-        Button pNext = makeBtn("→", Color.parseColor("#2A2D38"), Color.WHITE);
+        Button pNext = makeBtn("›", Color.parseColor("#F2F2F7"), Color.parseColor("#1C1C1E"));
         pNext.setOnClickListener(v -> stepPdf(1));
         pdfNavGroup.addView(pPrev);
         pdfNavGroup.addView(pdfPageLbl);
         pdfNavGroup.addView(pNext);
-        top.addView(pdfNavGroup);
+        canvasTopPill.addView(pdfNavGroup);
 
-        Button zm = makeBtn("−", Color.parseColor("#2A2D38"), Color.WHITE);
+        Button zm = makeBtn("−", Color.parseColor("#F2F2F7"), Color.parseColor("#1C1C1E"));
         zm.setOnClickListener(v -> annotateView.setZoom(annotateView.getZoom() - 0.25f));
-        top.addView(zm);
-        Button zp = makeBtn("+", Color.parseColor("#2A2D38"), Color.WHITE);
+        canvasTopPill.addView(zm);
+        Button zp = makeBtn("+", Color.parseColor("#F2F2F7"), Color.parseColor("#1C1C1E"));
         zp.setOnClickListener(v -> annotateView.setZoom(annotateView.getZoom() + 0.25f));
-        top.addView(zp);
+        canvasTopPill.addView(zp);
 
-        Button saveBtn = makeBtn("Сохранить", Color.parseColor("#38BDF8"), Color.parseColor("#090C14"));
+        Button undoBtn = makeBtn("↩", Color.parseColor("#F2F2F7"), Color.parseColor("#1C1C1E"));
+        undoBtn.setOnClickListener(v -> annotateView.undo());
+        canvasTopPill.addView(undoBtn);
+        Button redoBtn = makeBtn("↪", Color.parseColor("#F2F2F7"), Color.parseColor("#1C1C1E"));
+        redoBtn.setOnClickListener(v -> annotateView.redo());
+        canvasTopPill.addView(redoBtn);
+
+        Button saveBtn = makeBtn("Сохранить", Color.parseColor("#007AFF"), Color.WHITE);
         saveBtn.setOnClickListener(v -> exportCurrentDoc());
-        top.addView(saveBtn);
-        canvasView.addView(top);
+        canvasTopPill.addView(saveBtn);
 
-        // Tools bar
-        HorizontalScrollView toolScroll = new HorizontalScrollView(this);
-        toolScroll.setBackgroundColor(Color.parseColor("#1A1D27"));
-        toolScroll.setHorizontalScrollBarEnabled(false);
+        FrameLayout.LayoutParams topLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP);
+        topLp.setMargins(dp(14), dp(12), dp(14), 0);
+        canvasView.addView(canvasTopPill, topLp);
+
+        // Floating bottom Apple Markup dock (OVER the page)
+        canvasBotDock = new HorizontalScrollView(this);
+        canvasBotDock.setHorizontalScrollBarEnabled(false);
+        canvasBotDock.setBackground(pillBg(Color.argb(238, 255, 255, 255), 24, Color.argb(35, 0, 0, 0)));
+        canvasBotDock.setElevation(dp(10));
+
         LinearLayout tools = new LinearLayout(this);
         tools.setOrientation(LinearLayout.HORIZONTAL);
         tools.setGravity(Gravity.CENTER_VERTICAL);
         tools.setPadding(dp(12), dp(8), dp(12), dp(8));
 
         Object[][] toolDefs = {
-                {AnnotateView.TOOL_PAN, "Просмотр"},
-                {AnnotateView.TOOL_PEN, "Ручка"},
-                {AnnotateView.TOOL_HIGHLIGHT, "Маркер"},
-                {AnnotateView.TOOL_TEXT, "Текст"},
+                {AnnotateView.TOOL_PAN, "✋ Рука"},
+                {AnnotateView.TOOL_PEN, "🖋 Ручка"},
+                {AnnotateView.TOOL_PENCIL, "✏️ Карандаш"},
+                {AnnotateView.TOOL_HIGHLIGHT, "🖍 Маркер"},
+                {AnnotateView.TOOL_TEXT, "T Текст"},
                 {AnnotateView.TOOL_CHECK, "✓"},
                 {AnnotateView.TOOL_CROSS, "✕"},
                 {AnnotateView.TOOL_CIRCLE, "○"},
+                {AnnotateView.TOOL_LINE, "━ Линия"},
+                {AnnotateView.TOOL_RECT, "□ Рамка"},
                 {AnnotateView.TOOL_ERASER, "Ластик"}
         };
         for (Object[] td : toolDefs) {
             int tId = (Integer) td[0];
-            Button tb = makeBtn((String) td[1], Color.parseColor("#262A36"), Color.WHITE);
+            Button tb = makeBtn((String) td[1], Color.parseColor("#F2F2F7"), Color.parseColor("#1C1C1E"));
             tb.setTag(tId);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             lp.rightMargin = dp(6);
@@ -510,14 +538,26 @@ public class MainActivity extends Activity {
             tools.addView(tb);
         }
 
+        Button szBtn = makeBtn("Толщина: S", Color.parseColor("#F2F2F7"), Color.parseColor("#1C1C1E"));
+        LinearLayout.LayoutParams szLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        szLp.rightMargin = dp(8);
+        szBtn.setLayoutParams(szLp);
+        szBtn.setOnClickListener(v -> {
+            sizeIdx = (sizeIdx + 1) % SIZES.length;
+            annotateView.setStrokeWidth(SIZES[sizeIdx]);
+            szBtn.setText("Толщина: " + SIZE_LABELS[sizeIdx]);
+        });
+        tools.addView(szBtn);
+
         int[] palette = {
-                Color.parseColor("#EF4444"), Color.parseColor("#2563EB"),
-                Color.parseColor("#16A34A"), Color.parseColor("#111827"),
-                Color.parseColor("#FACC15"), Color.WHITE
+                Color.parseColor("#1D4ED8"), Color.parseColor("#111827"),
+                Color.parseColor("#DC2626"), Color.parseColor("#16A34A"),
+                Color.parseColor("#7C3AED"), Color.parseColor("#FACC15"),
+                Color.WHITE
         };
         for (int col : palette) {
             View sw = new View(this);
-            sw.setBackground(pillBg(col, 14, Color.argb(120, 255, 255, 255)));
+            sw.setBackground(pillBg(col, 14, Color.argb(90, 0, 0, 0)));
             LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(dp(26), dp(26));
             slp.rightMargin = dp(6);
             sw.setLayoutParams(slp);
@@ -528,29 +568,26 @@ public class MainActivity extends Activity {
             tools.addView(sw);
         }
 
-        Button undoBtn = makeBtn("↩ Отмена", Color.parseColor("#262A36"), Color.WHITE);
-        undoBtn.setOnClickListener(v -> annotateView.undo());
-        tools.addView(undoBtn);
-
-        Button clrBtn = makeBtn("Очистить", Color.parseColor("#262A36"), Color.WHITE);
+        Button clrBtn = makeBtn("Очистить", Color.parseColor("#FEE2E2"), Color.parseColor("#B91C1C"));
         clrBtn.setOnClickListener(v -> annotateView.clearOverlay());
         tools.addView(clrBtn);
 
-        toolScroll.addView(tools);
-        canvasView.addView(toolScroll);
+        canvasBotDock.addView(tools);
 
-        annotateView = new AnnotateView(this);
-        annotateView.setOnModifiedListener(this::saveCurrentOverlay);
-        canvasView.addView(annotateView, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-        selectTool(AnnotateView.TOOL_PAN);
+        FrameLayout.LayoutParams botLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        botLp.setMargins(dp(14), 0, dp(14), dp(14));
+        canvasView.addView(canvasBotDock, botLp);
+
+        selectTool(AnnotateView.TOOL_PEN);
     }
 
     private void selectTool(int tId) {
         annotateView.setTool(tId);
         for (Button b : toolButtons) {
             boolean on = ((Integer) b.getTag()) == tId;
-            b.setBackground(pillBg(on ? Color.parseColor("#38BDF8") : Color.parseColor("#262A36"), 12, 0));
-            b.setTextColor(on ? Color.parseColor("#090C14") : Color.WHITE);
+            b.setBackground(pillBg(on ? Color.parseColor("#007AFF") : Color.parseColor("#F2F2F7"), 14, 0));
+            b.setTextColor(on ? Color.WHITE : Color.parseColor("#1C1C1E"));
         }
     }
 
