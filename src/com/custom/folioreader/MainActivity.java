@@ -1,7 +1,9 @@
 package com.custom.folioreader;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
@@ -9,68 +11,107 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Rect;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.graphics.pdf.PdfDocument;
 import android.graphics.pdf.PdfRenderer;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.ParcelFileDescriptor;
 import android.provider.OpenableColumns;
-import android.util.Base64;
-import android.webkit.JavascriptInterface;
-import android.webkit.WebChromeClient;
-import android.webkit.WebSettings;
-import android.webkit.WebView;
-import android.webkit.WebViewClient;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.BaseAdapter;
+import android.widget.Button;
+import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
+import android.widget.LinearLayout;
+import android.widget.ListView;
+import android.widget.TextView;
 import android.widget.Toast;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.security.MessageDigest;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.List;
 
 public class MainActivity extends Activity {
     private static final int REQ_OPEN_FILE = 1001;
     private static final int REQ_SAVE_PDF = 1002;
     private static final int REQ_SAVE_IMAGE = 1003;
 
-    private WebView webView;
+    private FrameLayout root;
+    private LinearLayout libraryView;
+    private FrameLayout bookView;
+    private LinearLayout canvasView;
+
+    // Library
+    private ListView libList;
+    private TextView emptyView;
+    private String libFilter = "all";
+    private final List<DocItem> visibleDocs = new ArrayList<>();
+    private LibraryAdapter libAdapter;
+
+    // Book Reader
+    private BookPageView bookPageView;
+    private LinearLayout bookTopBar, bookBotBar;
+    private TextView bookTitleTxt, bookPageLbl;
+    private JSONArray currentChapters;
+    private int currentChapterIdx = 0;
+
+    // PDF / Image Annotator
+    private AnnotateView annotateView;
+    private TextView canvasTitleTxt, pdfPageLbl;
+    private LinearLayout pdfNavGroup;
+    private final List<Button> toolButtons = new ArrayList<>();
+    private ParcelFileDescriptor pdfPfd;
+    private PdfRenderer pdfRenderer;
+    private int pdfPageIdx = 0;
+
+    // Active doc
     private File currentFile;
     private String currentDocId;
     private String currentName;
-    private ParcelFileDescriptor pdfPfd;
-    private PdfRenderer pdfRenderer;
+    private String currentKind;
     private File pendingExportFile;
+    private SharedPreferences prefs;
+
+    private static class DocItem {
+        String fileName, name, kind;
+        long sizeKb;
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        prefs = getSharedPreferences("folio_prefs", MODE_PRIVATE);
 
-        webView = new WebView(this);
-        webView.setBackgroundColor(Color.parseColor("#0e1117"));
-        WebSettings ws = webView.getSettings();
-        ws.setJavaScriptEnabled(true);
-        ws.setDomStorageEnabled(true);
-        ws.setAllowFileAccess(true);
-        ws.setAllowFileAccessFromFileURLs(true);
-        ws.setAllowUniversalAccessFromFileURLs(true);
-        webView.addJavascriptInterface(new ReaderBridge(), "Android");
-        webView.setWebViewClient(new WebViewClient() {
-            @Override
-            public void onPageFinished(WebView view, String url) {
-                handleIncomingIntent(getIntent());
-            }
-        });
-        webView.setWebChromeClient(new WebChromeClient());
-        setContentView(webView);
-        webView.loadUrl("file:///android_asset/index.html");
+        root = new FrameLayout(this);
+        root.setBackgroundColor(Color.parseColor("#111216"));
+
+        buildLibraryView();
+        buildBookView();
+        buildCanvasView();
+
+        root.addView(libraryView);
+        root.addView(bookView);
+        root.addView(canvasView);
+        setContentView(root);
+
+        showScreen(0);
+        refreshLibrary();
+        handleIncomingIntent(getIntent());
     }
 
     @Override
@@ -81,36 +122,670 @@ public class MainActivity extends Activity {
     }
 
     private void handleIncomingIntent(Intent intent) {
-        if (intent == null) return;
-        if (Intent.ACTION_VIEW.equals(intent.getAction()) && intent.getData() != null) {
+        if (intent != null && Intent.ACTION_VIEW.equals(intent.getAction()) && intent.getData() != null) {
             importAndOpenUri(intent.getData());
             intent.setAction(null);
         }
     }
 
-    private File libDir() {
-        File d = new File(getFilesDir(), "library");
-        if (!d.exists()) d.mkdirs();
-        return d;
+    private int dp(int v) {
+        return Math.round(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, getResources().getDisplayMetrics()));
     }
 
-    private File overlayDir() {
-        File d = new File(getFilesDir(), "overlays");
-        if (!d.exists()) d.mkdirs();
-        return d;
+    private GradientDrawable pillBg(int fillColor, int radiusDp, int strokeColor) {
+        GradientDrawable gd = new GradientDrawable();
+        gd.setColor(fillColor);
+        gd.setCornerRadius(dp(radiusDp));
+        if (strokeColor != 0) gd.setStroke(dp(1), strokeColor);
+        return gd;
     }
 
-    private void closePdf() {
-        try { if (pdfRenderer != null) pdfRenderer.close(); } catch (Exception ignored) {}
-        try { if (pdfPfd != null) pdfPfd.close(); } catch (Exception ignored) {}
-        pdfRenderer = null;
-        pdfPfd = null;
+    private Button makeBtn(String label, int bg, int fg) {
+        Button b = new Button(this);
+        b.setText(label);
+        b.setAllCaps(false);
+        b.setTextColor(fg);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
+        b.setTypeface(Typeface.DEFAULT_BOLD);
+        b.setBackground(pillBg(bg, 12, Color.argb(35, 255, 255, 255)));
+        b.setPadding(dp(14), dp(8), dp(14), dp(8));
+        b.setMinHeight(0);
+        b.setMinimumHeight(0);
+        b.setMinWidth(0);
+        b.setMinimumWidth(0);
+        return b;
     }
 
-    @Override
-    protected void onDestroy() {
-        closePdf();
-        super.onDestroy();
+    // --- 1. APPLE BOOKS STYLE LIBRARY (NUMBERED LIST) ---
+    private void buildLibraryView() {
+        libraryView = new LinearLayout(this);
+        libraryView.setOrientation(LinearLayout.VERTICAL);
+        libraryView.setBackgroundColor(Color.parseColor("#111216"));
+
+        // Header
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setPadding(dp(24), dp(22), dp(24), dp(14));
+
+        TextView title = new TextView(this);
+        title.setText("Библиотека");
+        title.setTextColor(Color.WHITE);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 28f);
+        title.setTypeface(Typeface.SERIF, Typeface.BOLD);
+        header.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        Button addBtn = makeBtn("+ Открыть файл", Color.parseColor("#F5F5F7"), Color.parseColor("#111216"));
+        addBtn.setOnClickListener(v -> {
+            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            i.addCategory(Intent.CATEGORY_OPENABLE);
+            i.setType("*/*");
+            startActivityForResult(i, REQ_OPEN_FILE);
+        });
+        header.addView(addBtn);
+        libraryView.addView(header);
+
+        // Filter pills
+        HorizontalScrollView filterScroll = new HorizontalScrollView(this);
+        filterScroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout filters = new LinearLayout(this);
+        filters.setOrientation(LinearLayout.HORIZONTAL);
+        filters.setPadding(dp(24), dp(2), dp(24), dp(12));
+        String[][] fDefs = {
+                {"all", "Все"},
+                {"book", "Книги (EPUB · FB2 · TXT)"},
+                {"pdf", "PDF"},
+                {"image", "Фото"}
+        };
+        List<Button> filterBtns = new ArrayList<>();
+        for (String[] fd : fDefs) {
+            Button fb = makeBtn(fd[1], Color.parseColor("#1E2028"), Color.parseColor("#D1D5DB"));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.rightMargin = dp(8);
+            fb.setLayoutParams(lp);
+            fb.setOnClickListener(v -> {
+                libFilter = fd[0];
+                for (Button x : filterBtns) {
+                    boolean active = x == fb;
+                    x.setBackground(pillBg(active ? Color.WHITE : Color.parseColor("#1E2028"), 20, 0));
+                    x.setTextColor(active ? Color.parseColor("#111216") : Color.parseColor("#D1D5DB"));
+                }
+                refreshLibrary();
+            });
+            filterBtns.add(fb);
+            filters.addView(fb);
+        }
+        filterBtns.get(0).setBackground(pillBg(Color.WHITE, 20, 0));
+        filterBtns.get(0).setTextColor(Color.parseColor("#111216"));
+        filterScroll.addView(filters);
+        libraryView.addView(filterScroll);
+
+        // Numbered List
+        libList = new ListView(this);
+        libList.setDivider(null);
+        libList.setDividerHeight(dp(8));
+        libList.setPadding(dp(20), dp(4), dp(20), dp(24));
+        libList.setClipToPadding(false);
+        libAdapter = new LibraryAdapter();
+        libList.setAdapter(libAdapter);
+        libList.setOnItemClickListener((p, v, pos, id) -> openDocItem(visibleDocs.get(pos)));
+        libList.setOnItemLongClickListener((p, v, pos, id) -> {
+            DocItem item = visibleDocs.get(pos);
+            new AlertDialog.Builder(this)
+                    .setTitle(item.name)
+                    .setMessage("Удалить файл из библиотеки?")
+                    .setPositiveButton("Удалить", (d, w) -> {
+                        new File(libDir(), item.fileName).delete();
+                        refreshLibrary();
+                    })
+                    .setNegativeButton("Отмена", null)
+                    .show();
+            return true;
+        });
+        libraryView.addView(libList, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        emptyView = new TextView(this);
+        emptyView.setText("Библиотека пуста\nНажмите «+ Открыть файл», чтобы добавить книгу, PDF или фото");
+        emptyView.setTextColor(Color.parseColor("#8E8E93"));
+        emptyView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f);
+        emptyView.setGravity(Gravity.CENTER);
+        emptyView.setPadding(dp(32), dp(64), dp(32), dp(64));
+        emptyView.setVisibility(View.GONE);
+        libraryView.addView(emptyView);
+    }
+
+    private class LibraryAdapter extends BaseAdapter {
+        @Override public int getCount() { return visibleDocs.size(); }
+        @Override public Object getItem(int i) { return visibleDocs.get(i); }
+        @Override public long getItemId(int i) { return i; }
+
+        @Override
+        public View getView(int pos, View convertView, ViewGroup parent) {
+            DocItem item = visibleDocs.get(pos);
+            LinearLayout row = new LinearLayout(MainActivity.this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(16), dp(14), dp(16), dp(14));
+            row.setBackground(pillBg(Color.parseColor("#1A1C23"), 16, Color.argb(20, 255, 255, 255)));
+
+            // Number (1., 2., 3. ...)
+            TextView num = new TextView(MainActivity.this);
+            num.setText((pos + 1) + ".");
+            num.setTextColor(Color.parseColor("#8E8E93"));
+            num.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f);
+            num.setTypeface(Typeface.DEFAULT_BOLD);
+            num.setMinWidth(dp(30));
+            row.addView(num);
+
+            // Mini book cover badge
+            String ext = item.name.contains(".")
+                    ? item.name.substring(item.name.lastIndexOf('.') + 1).toUpperCase()
+                    : item.kind.toUpperCase();
+            if (ext.length() > 4) ext = ext.substring(0, 4);
+            int badgeCol = "pdf".equals(item.kind) ? Color.parseColor("#DC2626")
+                    : ("image".equals(item.kind) ? Color.parseColor("#0D9488") : Color.parseColor("#4F46E5"));
+            TextView cover = new TextView(MainActivity.this);
+            cover.setText(ext);
+            cover.setTextColor(Color.WHITE);
+            cover.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
+            cover.setTypeface(Typeface.DEFAULT_BOLD);
+            cover.setGravity(Gravity.CENTER);
+            cover.setBackground(pillBg(badgeCol, 8, 0));
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(dp(44), dp(56));
+            clp.rightMargin = dp(14);
+            row.addView(cover, clp);
+
+            // Title & meta
+            LinearLayout info = new LinearLayout(MainActivity.this);
+            info.setOrientation(LinearLayout.VERTICAL);
+            TextView tvName = new TextView(MainActivity.this);
+            tvName.setText(item.name);
+            tvName.setTextColor(Color.WHITE);
+            tvName.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f);
+            tvName.setTypeface(Typeface.DEFAULT_BOLD);
+            tvName.setSingleLine(true);
+            info.addView(tvName);
+
+            TextView tvMeta = new TextView(MainActivity.this);
+            tvMeta.setText(ext + " · " + item.sizeKb + " КБ");
+            tvMeta.setTextColor(Color.parseColor("#8E8E93"));
+            tvMeta.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+            info.addView(tvMeta);
+            row.addView(info, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+            TextView chev = new TextView(MainActivity.this);
+            chev.setText("›");
+            chev.setTextColor(Color.parseColor("#636366"));
+            chev.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24f);
+            row.addView(chev);
+            return row;
+        }
+    }
+
+    // --- 2. NATIVE 3D BOOK READER (APPLE BOOKS STYLE) ---
+    private void buildBookView() {
+        bookView = new FrameLayout(this);
+
+        bookPageView = new BookPageView(this);
+        bookPageView.setListener(new BookPageView.Listener() {
+            @Override
+            public void onPageChanged(int pageIndex, int totalPages) {
+                if (bookPageLbl != null) bookPageLbl.setText((pageIndex + 1) + " / " + totalPages);
+                if (currentDocId != null) {
+                    prefs.edit().putInt("pg_" + currentDocId, pageIndex).putInt("ch_" + currentDocId, currentChapterIdx).apply();
+                }
+            }
+            @Override
+            public void onToggleHud() {
+                boolean show = bookTopBar.getVisibility() != View.VISIBLE;
+                bookTopBar.setVisibility(show ? View.VISIBLE : View.GONE);
+                bookBotBar.setVisibility(show ? View.VISIBLE : View.GONE);
+            }
+        });
+        bookView.addView(bookPageView, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        // Floating Top Bar
+        bookTopBar = new LinearLayout(this);
+        bookTopBar.setOrientation(LinearLayout.HORIZONTAL);
+        bookTopBar.setGravity(Gravity.CENTER_VERTICAL);
+        bookTopBar.setBackgroundColor(Color.argb(235, 20, 22, 28));
+        bookTopBar.setPadding(dp(16), dp(12), dp(16), dp(12));
+
+        Button back = makeBtn("← Библиотека", Color.parseColor("#2A2D38"), Color.WHITE);
+        back.setOnClickListener(v -> showScreen(0));
+        bookTopBar.addView(back);
+
+        bookTitleTxt = new TextView(this);
+        bookTitleTxt.setTextColor(Color.WHITE);
+        bookTitleTxt.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f);
+        bookTitleTxt.setTypeface(Typeface.DEFAULT_BOLD);
+        bookTitleTxt.setSingleLine(true);
+        bookTitleTxt.setPadding(dp(14), 0, dp(14), 0);
+        bookTopBar.addView(bookTitleTxt, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        Button tocBtn = makeBtn("Оглавление", Color.parseColor("#2A2D38"), Color.WHITE);
+        tocBtn.setOnClickListener(v -> showTocDialog());
+        bookTopBar.addView(tocBtn);
+
+        Button fm = makeBtn("A−", Color.parseColor("#2A2D38"), Color.WHITE);
+        fm.setOnClickListener(v -> bookPageView.changeFontSize(-2f));
+        bookTopBar.addView(fm);
+
+        Button fp = makeBtn("A+", Color.parseColor("#2A2D38"), Color.WHITE);
+        fp.setOnClickListener(v -> bookPageView.changeFontSize(2f));
+        bookTopBar.addView(fp);
+
+        Button themeBtn = makeBtn("Бумага", Color.parseColor("#2A2D38"), Color.WHITE);
+        themeBtn.setOnClickListener(v -> themeBtn.setText(bookPageView.cycleTheme()));
+        bookTopBar.addView(themeBtn);
+
+        bookView.addView(bookTopBar, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP));
+
+        // Floating Bottom Bar
+        bookBotBar = new LinearLayout(this);
+        bookBotBar.setOrientation(LinearLayout.HORIZONTAL);
+        bookBotBar.setGravity(Gravity.CENTER_VERTICAL);
+        bookBotBar.setBackgroundColor(Color.argb(235, 20, 22, 28));
+        bookBotBar.setPadding(dp(20), dp(10), dp(20), dp(12));
+
+        Button prevP = makeBtn("← Назад", Color.parseColor("#2A2D38"), Color.WHITE);
+        prevP.setOnClickListener(v -> bookPageView.flipPage(-1));
+        bookBotBar.addView(prevP);
+
+        bookPageLbl = new TextView(this);
+        bookPageLbl.setTextColor(Color.parseColor("#D1D5DB"));
+        bookPageLbl.setGravity(Gravity.CENTER);
+        bookPageLbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
+        bookBotBar.addView(bookPageLbl, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        Button nextP = makeBtn("Вперёд →", Color.parseColor("#2A2D38"), Color.WHITE);
+        nextP.setOnClickListener(v -> bookPageView.flipPage(1));
+        bookBotBar.addView(nextP);
+
+        bookView.addView(bookBotBar, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
+    }
+
+    private void showTocDialog() {
+        if (currentChapters == null || currentChapters.length() == 0) return;
+        String[] titles = new String[currentChapters.length()];
+        for (int i = 0; i < currentChapters.length(); i++) {
+            JSONObject ch = currentChapters.optJSONObject(i);
+            titles[i] = (i + 1) + ". " + (ch != null ? ch.optString("title", "Глава " + (i + 1)) : ("Глава " + (i + 1)));
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Оглавление")
+                .setItems(titles, (d, which) -> {
+                    currentChapterIdx = which;
+                    loadCurrentChapter(0);
+                })
+                .show();
+    }
+
+    private void loadCurrentChapter(int page) {
+        if (currentChapters == null || currentChapterIdx < 0 || currentChapterIdx >= currentChapters.length()) return;
+        JSONObject ch = currentChapters.optJSONObject(currentChapterIdx);
+        bookPageView.setHtmlContent(ch != null ? ch.optString("html", "") : "", page);
+    }
+
+    // --- 3. NATIVE PDF & IMAGE ANNOTATOR ---
+    private void buildCanvasView() {
+        canvasView = new LinearLayout(this);
+        canvasView.setOrientation(LinearLayout.VERTICAL);
+        canvasView.setBackgroundColor(Color.parseColor("#111216"));
+
+        // Top bar
+        LinearLayout top = new LinearLayout(this);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        top.setBackgroundColor(Color.parseColor("#161820"));
+        top.setPadding(dp(12), dp(10), dp(12), dp(10));
+
+        Button back = makeBtn("← Библиотека", Color.parseColor("#2A2D38"), Color.WHITE);
+        back.setOnClickListener(v -> { saveCurrentOverlay(); showScreen(0); });
+        top.addView(back);
+
+        canvasTitleTxt = new TextView(this);
+        canvasTitleTxt.setTextColor(Color.WHITE);
+        canvasTitleTxt.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
+        canvasTitleTxt.setTypeface(Typeface.DEFAULT_BOLD);
+        canvasTitleTxt.setSingleLine(true);
+        canvasTitleTxt.setPadding(dp(12), 0, dp(12), 0);
+        top.addView(canvasTitleTxt, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        pdfNavGroup = new LinearLayout(this);
+        pdfNavGroup.setOrientation(LinearLayout.HORIZONTAL);
+        pdfNavGroup.setGravity(Gravity.CENTER_VERTICAL);
+        Button pPrev = makeBtn("←", Color.parseColor("#2A2D38"), Color.WHITE);
+        pPrev.setOnClickListener(v -> stepPdf(-1));
+        pdfPageLbl = new TextView(this);
+        pdfPageLbl.setTextColor(Color.WHITE);
+        pdfPageLbl.setPadding(dp(8), 0, dp(8), 0);
+        Button pNext = makeBtn("→", Color.parseColor("#2A2D38"), Color.WHITE);
+        pNext.setOnClickListener(v -> stepPdf(1));
+        pdfNavGroup.addView(pPrev);
+        pdfNavGroup.addView(pdfPageLbl);
+        pdfNavGroup.addView(pNext);
+        top.addView(pdfNavGroup);
+
+        Button zm = makeBtn("−", Color.parseColor("#2A2D38"), Color.WHITE);
+        zm.setOnClickListener(v -> annotateView.setZoom(annotateView.getZoom() - 0.25f));
+        top.addView(zm);
+        Button zp = makeBtn("+", Color.parseColor("#2A2D38"), Color.WHITE);
+        zp.setOnClickListener(v -> annotateView.setZoom(annotateView.getZoom() + 0.25f));
+        top.addView(zp);
+
+        Button saveBtn = makeBtn("Сохранить", Color.parseColor("#38BDF8"), Color.parseColor("#090C14"));
+        saveBtn.setOnClickListener(v -> exportCurrentDoc());
+        top.addView(saveBtn);
+        canvasView.addView(top);
+
+        // Tools bar
+        HorizontalScrollView toolScroll = new HorizontalScrollView(this);
+        toolScroll.setBackgroundColor(Color.parseColor("#1A1D27"));
+        toolScroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout tools = new LinearLayout(this);
+        tools.setOrientation(LinearLayout.HORIZONTAL);
+        tools.setGravity(Gravity.CENTER_VERTICAL);
+        tools.setPadding(dp(12), dp(8), dp(12), dp(8));
+
+        Object[][] toolDefs = {
+                {AnnotateView.TOOL_PAN, "Просмотр"},
+                {AnnotateView.TOOL_PEN, "Ручка"},
+                {AnnotateView.TOOL_HIGHLIGHT, "Маркер"},
+                {AnnotateView.TOOL_TEXT, "Текст"},
+                {AnnotateView.TOOL_CHECK, "✓"},
+                {AnnotateView.TOOL_CROSS, "✕"},
+                {AnnotateView.TOOL_CIRCLE, "○"},
+                {AnnotateView.TOOL_ERASER, "Ластик"}
+        };
+        for (Object[] td : toolDefs) {
+            int tId = (Integer) td[0];
+            Button tb = makeBtn((String) td[1], Color.parseColor("#262A36"), Color.WHITE);
+            tb.setTag(tId);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.rightMargin = dp(6);
+            tb.setLayoutParams(lp);
+            tb.setOnClickListener(v -> selectTool(tId));
+            toolButtons.add(tb);
+            tools.addView(tb);
+        }
+
+        int[] palette = {
+                Color.parseColor("#EF4444"), Color.parseColor("#2563EB"),
+                Color.parseColor("#16A34A"), Color.parseColor("#111827"),
+                Color.parseColor("#FACC15"), Color.WHITE
+        };
+        for (int col : palette) {
+            View sw = new View(this);
+            sw.setBackground(pillBg(col, 14, Color.argb(120, 255, 255, 255)));
+            LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(dp(26), dp(26));
+            slp.rightMargin = dp(6);
+            sw.setLayoutParams(slp);
+            sw.setOnClickListener(v -> {
+                annotateView.setColor(col);
+                Toast.makeText(this, "Цвет выбран", Toast.LENGTH_SHORT).show();
+            });
+            tools.addView(sw);
+        }
+
+        Button undoBtn = makeBtn("↩ Отмена", Color.parseColor("#262A36"), Color.WHITE);
+        undoBtn.setOnClickListener(v -> annotateView.undo());
+        tools.addView(undoBtn);
+
+        Button clrBtn = makeBtn("Очистить", Color.parseColor("#262A36"), Color.WHITE);
+        clrBtn.setOnClickListener(v -> annotateView.clearOverlay());
+        tools.addView(clrBtn);
+
+        toolScroll.addView(tools);
+        canvasView.addView(toolScroll);
+
+        annotateView = new AnnotateView(this);
+        annotateView.setOnModifiedListener(this::saveCurrentOverlay);
+        canvasView.addView(annotateView, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        selectTool(AnnotateView.TOOL_PAN);
+    }
+
+    private void selectTool(int tId) {
+        annotateView.setTool(tId);
+        for (Button b : toolButtons) {
+            boolean on = ((Integer) b.getTag()) == tId;
+            b.setBackground(pillBg(on ? Color.parseColor("#38BDF8") : Color.parseColor("#262A36"), 12, 0));
+            b.setTextColor(on ? Color.parseColor("#090C14") : Color.WHITE);
+        }
+    }
+
+    private void showScreen(int idx) {
+        libraryView.setVisibility(idx == 0 ? View.VISIBLE : View.GONE);
+        bookView.setVisibility(idx == 1 ? View.VISIBLE : View.GONE);
+        canvasView.setVisibility(idx == 2 ? View.VISIBLE : View.GONE);
+    }
+
+    // --- File & Library Ops ---
+    private File libDir() { File d = new File(getFilesDir(), "library"); if (!d.exists()) d.mkdirs(); return d; }
+    private File overlayDir() { File d = new File(getFilesDir(), "overlays"); if (!d.exists()) d.mkdirs(); return d; }
+
+    private static String fileKind(String name) {
+        String l = name.toLowerCase();
+        if (l.endsWith(".pdf")) return "pdf";
+        if (l.endsWith(".jpg") || l.endsWith(".jpeg") || l.endsWith(".png") || l.endsWith(".webp") || l.endsWith(".bmp")) return "image";
+        return "book";
+    }
+
+    private void refreshLibrary() {
+        visibleDocs.clear();
+        File[] files = libDir().listFiles();
+        if (files != null) {
+            Arrays.sort(files, Comparator.comparingLong(File::lastModified).reversed());
+            for (File f : files) {
+                if (!f.isFile()) continue;
+                String fn = f.getName();
+                int sep = fn.indexOf("__");
+                String display = sep >= 0 ? fn.substring(sep + 2) : fn;
+                String kind = fileKind(display);
+                if (!"all".equals(libFilter) && !libFilter.equals(kind)) continue;
+                DocItem item = new DocItem();
+                item.fileName = fn;
+                item.name = display;
+                item.kind = kind;
+                item.sizeKb = Math.max(1, f.length() / 1024);
+                visibleDocs.add(item);
+            }
+        }
+        libAdapter.notifyDataSetChanged();
+        emptyView.setVisibility(visibleDocs.isEmpty() ? View.VISIBLE : View.GONE);
+        libList.setVisibility(visibleDocs.isEmpty() ? View.GONE : View.VISIBLE);
+    }
+
+    private void openDocItem(DocItem item) {
+        File f = new File(libDir(), item.fileName);
+        if (!f.exists()) return;
+        f.setLastModified(System.currentTimeMillis());
+        int sep = item.fileName.indexOf("__");
+        currentFile = f;
+        currentDocId = sep >= 0 ? item.fileName.substring(0, sep) : md5Short(item.fileName);
+        currentName = item.name;
+        currentKind = item.kind;
+
+        if ("book".equals(item.kind)) {
+            Toast.makeText(this, "Открываю книгу...", Toast.LENGTH_SHORT).show();
+            new Thread(() -> {
+                try {
+                    JSONObject book = BookParser.parseBook(f, item.name);
+                    runOnUiThread(() -> {
+                        currentChapters = book.optJSONArray("chapters");
+                        bookTitleTxt.setText(book.optString("title", item.name));
+                        currentChapterIdx = prefs.getInt("ch_" + currentDocId, 0);
+                        int savedPage = prefs.getInt("pg_" + currentDocId, 0);
+                        if (currentChapters == null || currentChapterIdx >= currentChapters.length()) {
+                            currentChapterIdx = 0; savedPage = 0;
+                        }
+                        showScreen(1);
+                        loadCurrentChapter(savedPage);
+                    });
+                } catch (Exception e) {
+                    runOnUiThread(() -> Toast.makeText(this, "Ошибка: " + e.getMessage(), Toast.LENGTH_LONG).show());
+                }
+            }).start();
+        } else if ("pdf".equals(item.kind)) {
+            try {
+                closePdf();
+                pdfPfd = ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY);
+                pdfRenderer = new PdfRenderer(pdfPfd);
+                pdfPageIdx = Math.min(pdfRenderer.getPageCount() - 1, prefs.getInt("pdf_" + currentDocId, 0));
+                canvasTitleTxt.setText(item.name);
+                pdfNavGroup.setVisibility(View.VISIBLE);
+                showScreen(2);
+                renderCurrentPdfPage();
+            } catch (Exception e) {
+                Toast.makeText(this, "Ошибка PDF: " + e.getMessage(), Toast.LENGTH_LONG).show();
+            }
+        } else {
+            BitmapFactory.Options opts = new BitmapFactory.Options();
+            opts.inJustDecodeBounds = true;
+            BitmapFactory.decodeFile(f.getAbsolutePath(), opts);
+            int sample = 1;
+            while (opts.outWidth / sample > 2048 || opts.outHeight / sample > 2048) sample *= 2;
+            opts.inJustDecodeBounds = false;
+            opts.inSampleSize = sample;
+            Bitmap bg = BitmapFactory.decodeFile(f.getAbsolutePath(), opts);
+            File ovFile = new File(overlayDir(), currentDocId + "_img.png");
+            Bitmap ov = ovFile.exists() ? BitmapFactory.decodeFile(ovFile.getAbsolutePath()) : null;
+            canvasTitleTxt.setText(item.name);
+            pdfNavGroup.setVisibility(View.GONE);
+            showScreen(2);
+            annotateView.setPageBitmaps(bg, ov);
+        }
+    }
+
+    private void renderCurrentPdfPage() {
+        if (pdfRenderer == null) return;
+        prefs.edit().putInt("pdf_" + currentDocId, pdfPageIdx).apply();
+        pdfPageLbl.setText((pdfPageIdx + 1) + " / " + pdfRenderer.getPageCount());
+        PdfRenderer.Page page = pdfRenderer.openPage(pdfPageIdx);
+        float scale = Math.min(2.0f, 1600f / Math.max(1, page.getWidth()));
+        int w = Math.max(1, Math.round(page.getWidth() * scale));
+        int h = Math.max(1, Math.round(page.getHeight() * scale));
+        Bitmap bg = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        bg.eraseColor(Color.WHITE);
+        page.render(bg, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
+        page.close();
+
+        File ovFile = new File(overlayDir(), currentDocId + "_p" + pdfPageIdx + ".png");
+        Bitmap ov = ovFile.exists() ? BitmapFactory.decodeFile(ovFile.getAbsolutePath()) : null;
+        annotateView.setPageBitmaps(bg, ov);
+    }
+
+    private void stepPdf(int d) {
+        if (pdfRenderer == null) return;
+        int n = pdfPageIdx + d;
+        if (n < 0 || n >= pdfRenderer.getPageCount()) return;
+        saveCurrentOverlay();
+        pdfPageIdx = n;
+        renderCurrentPdfPage();
+    }
+
+    private void saveCurrentOverlay() {
+        if (currentDocId == null || annotateView == null || annotateView.getOverlayBitmap() == null) return;
+        String key = "pdf".equals(currentKind) ? ("p" + pdfPageIdx) : "img";
+        File ov = new File(overlayDir(), currentDocId + "_" + key + ".png");
+        try (FileOutputStream fos = new FileOutputStream(ov)) {
+            annotateView.getOverlayBitmap().compress(Bitmap.CompressFormat.PNG, 95, fos);
+        } catch (Exception ignored) {}
+    }
+
+    private void exportCurrentDoc() {
+        saveCurrentOverlay();
+        Toast.makeText(this, "Подготавливаю файл...", Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            try {
+                if ("pdf".equals(currentKind) && pdfRenderer != null) {
+                    PdfDocument outDoc = new PdfDocument();
+                    int count = pdfRenderer.getPageCount();
+                    for (int i = 0; i < count; i++) {
+                        PdfRenderer.Page page = pdfRenderer.openPage(i);
+                        int pw = page.getWidth(), ph = page.getHeight();
+                        float scale = Math.min(2.0f, 1600f / Math.max(1, pw));
+                        Bitmap pb = Bitmap.createBitmap(Math.round(pw * scale), Math.round(ph * scale), Bitmap.Config.ARGB_8888);
+                        pb.eraseColor(Color.WHITE);
+                        page.render(pb, null, null, PdfRenderer.Page.RENDER_MODE_FOR_PRINT);
+                        page.close();
+
+                        PdfDocument.Page outPage = outDoc.startPage(new PdfDocument.PageInfo.Builder(pw, ph, i + 1).create());
+                        Canvas c = outPage.getCanvas();
+                        c.drawBitmap(pb, null, new Rect(0, 0, pw, ph), new Paint(Paint.FILTER_BITMAP_FLAG));
+                        pb.recycle();
+
+                        File ov = new File(overlayDir(), currentDocId + "_p" + i + ".png");
+                        if (ov.exists()) {
+                            Bitmap ob = BitmapFactory.decodeFile(ov.getAbsolutePath());
+                            if (ob != null) {
+                                c.drawBitmap(ob, null, new Rect(0, 0, pw, ph), new Paint(Paint.FILTER_BITMAP_FLAG));
+                                ob.recycle();
+                            }
+                        }
+                        outDoc.finishPage(outPage);
+                    }
+                    File tmp = new File(getCacheDir(), "export.pdf");
+                    try (FileOutputStream fos = new FileOutputStream(tmp)) { outDoc.writeTo(fos); }
+                    outDoc.close();
+                    pendingExportFile = tmp;
+                    String suggested = currentName.replaceFirst("\\.pdf$", "") + "_edited.pdf";
+                    runOnUiThread(() -> {
+                        Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                        i.addCategory(Intent.CATEGORY_OPENABLE);
+                        i.setType("application/pdf");
+                        i.putExtra(Intent.EXTRA_TITLE, suggested);
+                        startActivityForResult(i, REQ_SAVE_PDF);
+                    });
+                } else if ("image".equals(currentKind) && currentFile != null) {
+                    Bitmap orig = BitmapFactory.decodeFile(currentFile.getAbsolutePath());
+                    Bitmap merged = orig.copy(Bitmap.Config.ARGB_8888, true);
+                    orig.recycle();
+                    Canvas c = new Canvas(merged);
+                    Bitmap ov = annotateView.getOverlayBitmap();
+                    if (ov != null) c.drawBitmap(ov, null, new Rect(0, 0, merged.getWidth(), merged.getHeight()), new Paint(Paint.FILTER_BITMAP_FLAG));
+                    File tmp = new File(getCacheDir(), "export.png");
+                    try (FileOutputStream fos = new FileOutputStream(tmp)) { merged.compress(Bitmap.CompressFormat.PNG, 95, fos); }
+                    merged.recycle();
+                    pendingExportFile = tmp;
+                    String suggested = currentName.replaceFirst("\\.[^.]+$", "") + "_edited.png";
+                    runOnUiThread(() -> {
+                        Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                        i.addCategory(Intent.CATEGORY_OPENABLE);
+                        i.setType("image/png");
+                        i.putExtra(Intent.EXTRA_TITLE, suggested);
+                        startActivityForResult(i, REQ_SAVE_IMAGE);
+                    });
+                }
+            } catch (Exception e) {
+                runOnUiThread(() -> Toast.makeText(this, "Ошибка экспорта: " + e.getMessage(), Toast.LENGTH_LONG).show());
+            }
+        }).start();
+    }
+
+    private void importAndOpenUri(Uri uri) {
+        new Thread(() -> {
+            try {
+                String name = queryDisplayName(uri);
+                String safeName = name.replaceAll("[^a-zA-Z0-9а-яА-ЯёЁ._ -]", "_");
+                String docId = md5Short(uri.toString() + ":" + safeName);
+                File dest = new File(libDir(), docId + "__" + safeName);
+                try (InputStream is = getContentResolver().openInputStream(uri);
+                     FileOutputStream fos = new FileOutputStream(dest)) {
+                    byte[] buf = new byte[16384];
+                    int n;
+                    while ((n = is.read(buf)) > 0) fos.write(buf, 0, n);
+                }
+                runOnUiThread(() -> {
+                    refreshLibrary();
+                    for (DocItem it : visibleDocs) {
+                        if (it.fileName.equals(dest.getName())) { openDocItem(it); break; }
+                    }
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> Toast.makeText(this, "Ошибка открытия: " + e.getMessage(), Toast.LENGTH_LONG).show());
+            }
+        }).start();
     }
 
     private String queryDisplayName(Uri uri) {
@@ -131,30 +806,7 @@ public class MainActivity extends Activity {
             StringBuilder sb = new StringBuilder();
             for (int i = 0; i < 6; i++) sb.append(String.format("%02x", d[i]));
             return sb.toString();
-        } catch (Exception e) {
-            return String.valueOf(Math.abs(s.hashCode()));
-        }
-    }
-
-    private void importAndOpenUri(Uri uri) {
-        new Thread(() -> {
-            try {
-                String name = queryDisplayName(uri);
-                String safeName = name.replaceAll("[^a-zA-Z0-9а-яА-ЯёЁ._ -]", "_");
-                String docId = md5Short(uri.toString() + ":" + safeName);
-                File dest = new File(libDir(), docId + "__" + safeName);
-                try (InputStream is = getContentResolver().openInputStream(uri);
-                     FileOutputStream fos = new FileOutputStream(dest)) {
-                    byte[] buf = new byte[16384];
-                    int n;
-                    while ((n = is.read(buf)) > 0) fos.write(buf, 0, n);
-                }
-                runOnUiThread(() -> webView.evaluateJavascript(
-                        "window.onFileImported && window.onFileImported(" + JSONObject.quote(dest.getName()) + ")", null));
-            } catch (Exception e) {
-                runOnUiThread(() -> Toast.makeText(this, "Ошибка открытия: " + e.getMessage(), Toast.LENGTH_LONG).show());
-            }
-        }).start();
+        } catch (Exception e) { return String.valueOf(Math.abs(s.hashCode())); }
     }
 
     @Override
@@ -174,10 +826,7 @@ public class MainActivity extends Activity {
                     int n;
                     while ((n = is.read(buf)) > 0) os.write(buf, 0, n);
                     os.flush();
-                    runOnUiThread(() -> {
-                        Toast.makeText(this, "Файл успешно сохранён!", Toast.LENGTH_SHORT).show();
-                        webView.evaluateJavascript("window.onExportDone && window.onExportDone(true)", null);
-                    });
+                    runOnUiThread(() -> Toast.makeText(this, "Файл сохранён!", Toast.LENGTH_SHORT).show());
                 } catch (Exception e) {
                     runOnUiThread(() -> Toast.makeText(this, "Ошибка сохранения: " + e.getMessage(), Toast.LENGTH_LONG).show());
                 }
@@ -185,264 +834,27 @@ public class MainActivity extends Activity {
         }
     }
 
-    private static String fileKind(String name) {
-        String l = name.toLowerCase();
-        if (l.endsWith(".pdf")) return "pdf";
-        if (l.endsWith(".jpg") || l.endsWith(".jpeg") || l.endsWith(".png") || l.endsWith(".webp") || l.endsWith(".bmp")) return "image";
-        return "book";
+    @Override
+    public void onBackPressed() {
+        if (libraryView.getVisibility() != View.VISIBLE) {
+            if (canvasView.getVisibility() == View.VISIBLE) saveCurrentOverlay();
+            showScreen(0);
+            refreshLibrary();
+            return;
+        }
+        super.onBackPressed();
     }
 
-    private class ReaderBridge {
-
-        @JavascriptInterface
-        public void pickFile() {
-            runOnUiThread(() -> {
-                Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-                i.addCategory(Intent.CATEGORY_OPENABLE);
-                i.setType("*/*");
-                startActivityForResult(i, REQ_OPEN_FILE);
-            });
-        }
-
-        @JavascriptInterface
-        public String listLibrary() {
-            try {
-                File[] files = libDir().listFiles();
-                if (files == null) return "[]";
-                Arrays.sort(files, Comparator.comparingLong(File::lastModified).reversed());
-                JSONArray arr = new JSONArray();
-                for (File f : files) {
-                    if (!f.isFile()) continue;
-                    String fn = f.getName();
-                    int sep = fn.indexOf("__");
-                    String display = sep >= 0 ? fn.substring(sep + 2) : fn;
-                    JSONObject o = new JSONObject();
-                    o.put("fileName", fn);
-                    o.put("name", display);
-                    o.put("kind", fileKind(display));
-                    o.put("sizeKb", Math.max(1, f.length() / 1024));
-                    arr.put(o);
-                }
-                return arr.toString();
-            } catch (Exception e) {
-                return "[]";
-            }
-        }
-
-        @JavascriptInterface
-        public void deleteFromLibrary(String fileName) {
-            File f = new File(libDir(), fileName);
-            if (f.exists()) f.delete();
-        }
-
-        @JavascriptInterface
-        public String openLibraryFile(String fileName) {
-            try {
-                File f = new File(libDir(), fileName);
-                if (!f.exists()) return "{\"ok\":false,\"error\":\"Файл не найден\"}";
-                int sep = fileName.indexOf("__");
-                String display = sep >= 0 ? fileName.substring(sep + 2) : fileName;
-                String docId = sep >= 0 ? fileName.substring(0, sep) : md5Short(fileName);
-                currentFile = f;
-                currentDocId = docId;
-                currentName = display;
-                f.setLastModified(System.currentTimeMillis());
-
-                String kind = fileKind(display);
-                JSONObject res = new JSONObject();
-                res.put("ok", true);
-                res.put("kind", kind);
-                res.put("docId", docId);
-                res.put("name", display);
-
-                if ("pdf".equals(kind)) {
-                    closePdf();
-                    pdfPfd = ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY);
-                    pdfRenderer = new PdfRenderer(pdfPfd);
-                    res.put("pageCount", pdfRenderer.getPageCount());
-                } else if ("image".equals(kind)) {
-                    BitmapFactory.Options opts = new BitmapFactory.Options();
-                    opts.inJustDecodeBounds = true;
-                    BitmapFactory.decodeFile(f.getAbsolutePath(), opts);
-                    int sample = 1;
-                    while (opts.outWidth / sample > 2048 || opts.outHeight / sample > 2048) sample *= 2;
-                    opts.inJustDecodeBounds = false;
-                    opts.inSampleSize = sample;
-                    Bitmap bmp = BitmapFactory.decodeFile(f.getAbsolutePath(), opts);
-                    ByteArrayOutputStream bos = new ByteArrayOutputStream();
-                    bmp.compress(Bitmap.CompressFormat.JPEG, 92, bos);
-                    res.put("width", bmp.getWidth());
-                    res.put("height", bmp.getHeight());
-                    res.put("dataUrl", "data:image/jpeg;base64," + Base64.encodeToString(bos.toByteArray(), Base64.NO_WRAP));
-                    File ov = new File(overlayDir(), docId + "_img.png");
-                    if (ov.exists()) {
-                        byte[] ovBytes = readBytes(ov);
-                        res.put("overlayUrl", "data:image/png;base64," + Base64.encodeToString(ovBytes, Base64.NO_WRAP));
-                    }
-                } else {
-                    JSONObject book = BookParser.parseBook(f, display);
-                    res.put("book", book);
-                }
-                return res.toString();
-            } catch (Exception e) {
-                return "{\"ok\":false,\"error\":" + JSONObject.quote(String.valueOf(e.getMessage())) + "}";
-            }
-        }
-
-        @JavascriptInterface
-        public String renderPdfPage(int pageIndex) {
-            try {
-                if (pdfRenderer == null || pageIndex < 0 || pageIndex >= pdfRenderer.getPageCount()) {
-                    return "{\"ok\":false}";
-                }
-                PdfRenderer.Page page = pdfRenderer.openPage(pageIndex);
-                float scale = Math.min(2.0f, 1600f / Math.max(1, page.getWidth()));
-                int w = Math.max(1, Math.round(page.getWidth() * scale));
-                int h = Math.max(1, Math.round(page.getHeight() * scale));
-                Bitmap bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
-                bmp.eraseColor(Color.WHITE);
-                page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
-                page.close();
-
-                ByteArrayOutputStream bos = new ByteArrayOutputStream();
-                bmp.compress(Bitmap.CompressFormat.JPEG, 88, bos);
-                bmp.recycle();
-
-                JSONObject res = new JSONObject();
-                res.put("ok", true);
-                res.put("width", w);
-                res.put("height", h);
-                res.put("dataUrl", "data:image/jpeg;base64," + Base64.encodeToString(bos.toByteArray(), Base64.NO_WRAP));
-
-                File ov = new File(overlayDir(), currentDocId + "_p" + pageIndex + ".png");
-                if (ov.exists()) {
-                    byte[] ovBytes = readBytes(ov);
-                    res.put("overlayUrl", "data:image/png;base64," + Base64.encodeToString(ovBytes, Base64.NO_WRAP));
-                }
-                return res.toString();
-            } catch (Exception e) {
-                return "{\"ok\":false,\"error\":" + JSONObject.quote(String.valueOf(e.getMessage())) + "}";
-            }
-        }
-
-        @JavascriptInterface
-        public void saveOverlay(String key, String pngDataUrl) {
-            try {
-                if (currentDocId == null) return;
-                File ov = new File(overlayDir(), currentDocId + "_" + key + ".png");
-                if (pngDataUrl == null || !pngDataUrl.contains(",")) {
-                    if (ov.exists()) ov.delete();
-                    return;
-                }
-                byte[] bytes = Base64.decode(pngDataUrl.substring(pngDataUrl.indexOf(',') + 1), Base64.DEFAULT);
-                try (FileOutputStream fos = new FileOutputStream(ov)) {
-                    fos.write(bytes);
-                }
-            } catch (Exception ignored) {}
-        }
-
-        @JavascriptInterface
-        public String exportAnnotatedPdf() {
-            try {
-                if (pdfRenderer == null || currentFile == null) return "{\"ok\":false,\"error\":\"Нет открытого PDF\"}";
-                PdfDocument outDoc = new PdfDocument();
-                int count = pdfRenderer.getPageCount();
-                for (int i = 0; i < count; i++) {
-                    PdfRenderer.Page page = pdfRenderer.openPage(i);
-                    int pw = page.getWidth();
-                    int ph = page.getHeight();
-                    float scale = Math.min(2.0f, 1600f / Math.max(1, pw));
-                    int bw = Math.max(1, Math.round(pw * scale));
-                    int bh = Math.max(1, Math.round(ph * scale));
-                    Bitmap pageBmp = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888);
-                    pageBmp.eraseColor(Color.WHITE);
-                    page.render(pageBmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_PRINT);
-                    page.close();
-
-                    PdfDocument.PageInfo pi = new PdfDocument.PageInfo.Builder(pw, ph, i + 1).create();
-                    PdfDocument.Page outPage = outDoc.startPage(pi);
-                    Canvas c = outPage.getCanvas();
-                    c.drawBitmap(pageBmp, null, new Rect(0, 0, pw, ph), new Paint(Paint.FILTER_BITMAP_FLAG));
-                    pageBmp.recycle();
-
-                    File ov = new File(overlayDir(), currentDocId + "_p" + i + ".png");
-                    if (ov.exists()) {
-                        Bitmap ovBmp = BitmapFactory.decodeFile(ov.getAbsolutePath());
-                        if (ovBmp != null) {
-                            c.drawBitmap(ovBmp, null, new Rect(0, 0, pw, ph), new Paint(Paint.FILTER_BITMAP_FLAG));
-                            ovBmp.recycle();
-                        }
-                    }
-                    outDoc.finishPage(outPage);
-                }
-
-                File tmp = new File(getCacheDir(), "export.pdf");
-                try (FileOutputStream fos = new FileOutputStream(tmp)) {
-                    outDoc.writeTo(fos);
-                }
-                outDoc.close();
-                pendingExportFile = tmp;
-
-                String suggested = currentName.replaceFirst("\\.pdf$", "") + "_edited.pdf";
-                runOnUiThread(() -> {
-                    Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
-                    i.addCategory(Intent.CATEGORY_OPENABLE);
-                    i.setType("application/pdf");
-                    i.putExtra(Intent.EXTRA_TITLE, suggested);
-                    startActivityForResult(i, REQ_SAVE_PDF);
-                });
-                return "{\"ok\":true}";
-            } catch (Exception e) {
-                return "{\"ok\":false,\"error\":" + JSONObject.quote(String.valueOf(e.getMessage())) + "}";
-            }
-        }
-
-        @JavascriptInterface
-        public String exportAnnotatedImage(String overlayPngDataUrl) {
-            try {
-                if (currentFile == null) return "{\"ok\":false,\"error\":\"Нет открытого изображения\"}";
-                Bitmap orig = BitmapFactory.decodeFile(currentFile.getAbsolutePath());
-                if (orig == null) return "{\"ok\":false,\"error\":\"Не удалось прочитать изображение\"}";
-                Bitmap merged = orig.copy(Bitmap.Config.ARGB_8888, true);
-                orig.recycle();
-                Canvas c = new Canvas(merged);
-                if (overlayPngDataUrl != null && overlayPngDataUrl.contains(",")) {
-                    byte[] bytes = Base64.decode(overlayPngDataUrl.substring(overlayPngDataUrl.indexOf(',') + 1), Base64.DEFAULT);
-                    Bitmap ov = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
-                    if (ov != null) {
-                        c.drawBitmap(ov, null, new Rect(0, 0, merged.getWidth(), merged.getHeight()), new Paint(Paint.FILTER_BITMAP_FLAG));
-                        ov.recycle();
-                    }
-                }
-                File tmp = new File(getCacheDir(), "export.png");
-                try (FileOutputStream fos = new FileOutputStream(tmp)) {
-                    merged.compress(Bitmap.CompressFormat.PNG, 95, fos);
-                }
-                merged.recycle();
-                pendingExportFile = tmp;
-
-                String suggested = currentName.replaceFirst("\\.[^.]+$", "") + "_edited.png";
-                runOnUiThread(() -> {
-                    Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
-                    i.addCategory(Intent.CATEGORY_OPENABLE);
-                    i.setType("image/png");
-                    i.putExtra(Intent.EXTRA_TITLE, suggested);
-                    startActivityForResult(i, REQ_SAVE_IMAGE);
-                });
-                return "{\"ok\":true}";
-            } catch (Exception e) {
-                return "{\"ok\":false,\"error\":" + JSONObject.quote(String.valueOf(e.getMessage())) + "}";
-            }
-        }
+    private void closePdf() {
+        try { if (pdfRenderer != null) pdfRenderer.close(); } catch (Exception ignored) {}
+        try { if (pdfPfd != null) pdfPfd.close(); } catch (Exception ignored) {}
+        pdfRenderer = null;
+        pdfPfd = null;
     }
 
-    private static byte[] readBytes(File f) throws Exception {
-        try (FileInputStream fis = new FileInputStream(f)) {
-            ByteArrayOutputStream bos = new ByteArrayOutputStream();
-            byte[] buf = new byte[8192];
-            int n;
-            while ((n = fis.read(buf)) > 0) bos.write(buf, 0, n);
-            return bos.toByteArray();
-        }
+    @Override
+    protected void onDestroy() {
+        closePdf();
+        super.onDestroy();
     }
 }
