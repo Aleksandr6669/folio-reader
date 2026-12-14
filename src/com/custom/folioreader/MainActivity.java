@@ -185,6 +185,7 @@ public class MainActivity extends Activity {
         Button b = new Button(this);
         b.setText(label);
         b.setAllCaps(false);
+        b.setSingleLine(true);
         b.setTextColor(fg);
         b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
         b.setTypeface(Typeface.DEFAULT_BOLD);
@@ -752,6 +753,8 @@ public class MainActivity extends Activity {
         canvasTitleTxt.setPadding(dp(8), 0, dp(8), dp(6));
         canvasTopPill.addView(canvasTitleTxt, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
+        HorizontalScrollView readActScroll = new HorizontalScrollView(this);
+        readActScroll.setHorizontalScrollBarEnabled(false);
         LinearLayout readTopRow = new LinearLayout(this);
         readTopRow.setOrientation(LinearLayout.HORIZONTAL);
         readTopRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -764,18 +767,18 @@ public class MainActivity extends Activity {
         readTopRow.addView(back);
 
         Button editBtn = makeBtn(tr("✎ Редактировать", "✎ Edit"), Color.WHITE, Color.parseColor("#0E0F12"));
-        LinearLayout.LayoutParams editLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        LinearLayout.LayoutParams editLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         editLp.rightMargin = dp(8);
         editBtn.setLayoutParams(editLp);
         editBtn.setOnClickListener(v -> setCanvasEditMode(true));
         readTopRow.addView(editBtn);
 
         Button saveReadBtn = makeBtn(tr("↓ Сохранить", "↓ Save"), Color.parseColor("#22252C"), Color.WHITE);
-        saveReadBtn.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         saveReadBtn.setOnClickListener(v -> showSaveDialog());
         readTopRow.addView(saveReadBtn);
 
-        canvasTopPill.addView(readTopRow);
+        readActScroll.addView(readTopRow);
+        canvasTopPill.addView(readActScroll);
         canvasTopPill.setVisibility(View.GONE);
         canvasView.addView(canvasTopPill, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP));
@@ -900,6 +903,8 @@ public class MainActivity extends Activity {
         ieLp.bottomMargin = dp(6);
         elementBar.addView(inlineEdit, ieLp);
 
+        HorizontalScrollView elemPropScroll = new HorizontalScrollView(this);
+        elemPropScroll.setHorizontalScrollBarEnabled(false);
         LinearLayout elemProps = new LinearLayout(this);
         elemProps.setOrientation(LinearLayout.HORIZONTAL);
         elemProps.setGravity(Gravity.CENTER_VERTICAL);
@@ -907,7 +912,7 @@ public class MainActivity extends Activity {
         final String[] fontNames = {"Sans", "Bold", "Курсив", "Serif"};
         final int[] curFont = {0};
         elemFontBtn = makeBtn("Шрифт: Sans", Color.parseColor("#22252C"), Color.WHITE);
-        LinearLayout.LayoutParams efLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.3f);
+        LinearLayout.LayoutParams efLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         efLp.rightMargin = dp(6);
         elemFontBtn.setLayoutParams(efLp);
         elemFontBtn.setOnClickListener(v -> {
@@ -918,28 +923,28 @@ public class MainActivity extends Activity {
         elemProps.addView(elemFontBtn);
 
         Button eSm = makeBtn("A−", Color.parseColor("#22252C"), Color.WHITE);
-        LinearLayout.LayoutParams esmLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.7f);
+        LinearLayout.LayoutParams esmLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         esmLp.rightMargin = dp(6);
         eSm.setLayoutParams(esmLp);
         eSm.setOnClickListener(v -> annotateView.changeSelectedSize(-4f));
         elemProps.addView(eSm);
 
         Button eLg = makeBtn("A+", Color.parseColor("#22252C"), Color.WHITE);
-        LinearLayout.LayoutParams elgLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.7f);
+        LinearLayout.LayoutParams elgLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         elgLp.rightMargin = dp(6);
         eLg.setLayoutParams(elgLp);
         eLg.setOnClickListener(v -> annotateView.changeSelectedSize(4f));
         elemProps.addView(eLg);
 
         Button eOk = makeBtn(tr("Применить", "Apply"), Color.WHITE, Color.parseColor("#0E0F12"));
-        eOk.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.1f));
         eOk.setOnClickListener(v -> {
             hideKeyboard();
             annotateView.deselectElement();
         });
         elemProps.addView(eOk);
 
-        elementBar.addView(elemProps);
+        elemPropScroll.addView(elemProps);
+        elementBar.addView(elemPropScroll);
         elementBar.setVisibility(View.GONE);
         canvasEditTopPill.addView(elementBar);
 
