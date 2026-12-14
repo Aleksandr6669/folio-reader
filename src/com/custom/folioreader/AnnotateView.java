@@ -1,19 +1,26 @@
 package com.custom.folioreader;
 
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
+import android.animation.ValueAnimator;
 import android.app.AlertDialog;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffXfermode;
 import android.graphics.RectF;
+import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.view.MotionEvent;
 import android.view.ScaleGestureDetector;
+import android.view.VelocityTracker;
 import android.view.View;
+import android.view.animation.DecelerateInterpolator;
 import android.widget.ArrayAdapter;
 import android.widget.EditText;
 import android.widget.LinearLayout;
@@ -35,17 +42,25 @@ public class AnnotateView extends View {
     public static final int TOOL_RECT = 9;      // Rectangle box
     public static final int TOOL_ERASER = 10;   // Eraser
 
+    public interface PageListener {
+        void onToggleHud();
+        boolean canFlip(int dir);
+        Bitmap getAdjacentPageBitmap(int dir);
+        void onFlipCompleted(int dir);
+    }
+
     private Bitmap bgBitmap;
     private Bitmap overlayBitmap;
     private Canvas overlayCanvas;
     private final List<Bitmap> undoStack = new ArrayList<>();
     private final List<Bitmap> redoStack = new ArrayList<>();
 
+    private boolean editMode = false;
     private int tool = TOOL_PEN;
-    private int color = Color.parseColor("#1D4ED8"); // Classic blue pen default
-    private float strokeWidth = 3.0f;                // Finer default for tests & cursive
+    private int color = Color.parseColor("#1D4ED8");
+    private float strokeWidth = 3.0f;
     private float textSizePx = 28f;
-    private int textFontIdx = 0;                     // 0=Sans, 1=Bold, 2=Italic, 3=Serif
+    private int textFontIdx = 0;
     private float zoom = 1.0f;
     private float panX = 0f, panY = 0f;
 
@@ -56,16 +71,29 @@ public class AnnotateView extends View {
     private boolean draggingShape = false;
     private Path currentPath;
 
+    // Interactive finger-tracking page turn state (Reading Mode)
+    private float downX, downY;
+    private boolean draggingPage = false;
+    private int dragDir = 0;
+    private float dragOffset = 0f;
+    private Bitmap adjacentBitmap;
+    private ValueAnimator turnAnim;
+    private VelocityTracker velTracker;
+
     private final ScaleGestureDetector scaleDetector;
     private final Paint drawPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint previewPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint bmpPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
+    private final Paint shadowPaint = new Paint();
+    private final Paint edgePaint = new Paint();
     private final RectF dstRect = new RectF();
+    private final RectF adjRect = new RectF();
     private Runnable onModifiedListener;
+    private PageListener pageListener;
 
     public AnnotateView(Context ctx) {
         super(ctx);
-        setBackgroundColor(Color.parseColor("#E5E5EA"));
+        setBackgroundColor(Color.parseColor("#111216"));
         drawPaint.setStyle(Paint.Style.STROKE);
         drawPaint.setStrokeCap(Paint.Cap.ROUND);
         drawPaint.setStrokeJoin(Paint.Join.ROUND);
@@ -75,7 +103,8 @@ public class AnnotateView extends View {
         scaleDetector = new ScaleGestureDetector(ctx, new ScaleGestureDetector.SimpleOnScaleGestureListener() {
             @Override
             public boolean onScale(ScaleGestureDetector d) {
-                zoom = Math.max(0.6f, Math.min(4.5f, zoom * d.getScaleFactor()));
+                zoom = Math.max(1.0f, Math.min(4.5f, zoom * d.getScaleFactor()));
+                if (zoom <= 1.02f) { panX = 0f; panY = 0f; }
                 invalidate();
                 return true;
             }
@@ -83,6 +112,13 @@ public class AnnotateView extends View {
     }
 
     public void setOnModifiedListener(Runnable r) { this.onModifiedListener = r; }
+    public void setPageListener(PageListener l) { this.pageListener = l; }
+    public void setEditMode(boolean edit) {
+        this.editMode = edit;
+        setBackgroundColor(edit ? Color.parseColor("#E5E5EA") : Color.parseColor("#111216"));
+        invalidate();
+    }
+    public boolean isEditMode() { return editMode; }
     public void setTool(int t) { this.tool = t; }
     public int getTool() { return tool; }
     public void setColor(int c) { this.color = c; }
@@ -90,7 +126,8 @@ public class AnnotateView extends View {
     public void setStrokeWidth(float w) { this.strokeWidth = w; }
     public float getStrokeWidth() { return strokeWidth; }
     public void setZoom(float z) {
-        this.zoom = Math.max(0.6f, Math.min(4.0f, z));
+        this.zoom = Math.max(1.0f, Math.min(4.5f, z));
+        if (zoom <= 1.02f) { panX = 0f; panY = 0f; }
         invalidate();
     }
     public float getZoom() { return zoom; }
@@ -110,10 +147,30 @@ public class AnnotateView extends View {
         zoom = 1.0f;
         panX = 0f;
         panY = 0f;
+        dragDir = 0;
+        dragOffset = 0f;
+        recycleAdjacent();
         invalidate();
     }
 
+    private void recycleAdjacent() {
+        if (adjacentBitmap != null && !adjacentBitmap.isRecycled()) {
+            adjacentBitmap.recycle();
+        }
+        adjacentBitmap = null;
+    }
+
     public Bitmap getOverlayBitmap() { return overlayBitmap; }
+
+    public Bitmap captureScreenshot() {
+        if (bgBitmap == null) return null;
+        Bitmap out = bgBitmap.copy(Bitmap.Config.ARGB_8888, true);
+        if (overlayBitmap != null) {
+            Canvas c = new Canvas(out);
+            c.drawBitmap(overlayBitmap, null, new RectF(0, 0, out.getWidth(), out.getHeight()), bmpPaint);
+        }
+        return out;
+    }
 
     private void pushUndo() {
         if (overlayBitmap == null) return;
@@ -167,16 +224,21 @@ public class AnnotateView extends View {
         if (onModifiedListener != null) onModifiedListener.run();
     }
 
-    private void computeDstRect() {
-        if (bgBitmap == null || getWidth() == 0 || getHeight() == 0) return;
+    private void computeFitRect(Bitmap bmp, RectF out, float z, float px, float py) {
+        if (bmp == null || getWidth() == 0 || getHeight() == 0) return;
         float vw = getWidth(), vh = getHeight();
-        float bw = bgBitmap.getWidth(), bh = bgBitmap.getHeight();
-        float baseScale = Math.min((vw - 24f) / bw, (vh - 24f) / bh);
-        float dw = bw * baseScale * zoom;
-        float dh = bh * baseScale * zoom;
-        float left = (vw - dw) / 2f + panX;
-        float top = (vh - dh) / 2f + panY;
-        dstRect.set(left, top, left + dw, top + dh);
+        float bw = bmp.getWidth(), bh = bmp.getHeight();
+        float pad = editMode ? 16f : 0f;
+        float baseScale = Math.min((vw - pad) / bw, (vh - pad) / bh);
+        float dw = bw * baseScale * z;
+        float dh = bh * baseScale * z;
+        float left = (vw - dw) / 2f + px;
+        float top = (vh - dh) / 2f + py;
+        out.set(left, top, left + dw, top + dh);
+    }
+
+    private void computeDstRect() {
+        computeFitRect(bgBitmap, dstRect, zoom, panX, panY);
     }
 
     private float toBmpX(float vx) {
@@ -192,20 +254,75 @@ public class AnnotateView extends View {
         return dstRect.top + by * (dstRect.height() / Math.max(1f, bgBitmap.getHeight()));
     }
 
+    private void drawCurrentComposite(Canvas canvas) {
+        canvas.drawBitmap(bgBitmap, null, dstRect, bmpPaint);
+        if (overlayBitmap != null) {
+            canvas.drawBitmap(overlayBitmap, null, dstRect, bmpPaint);
+        }
+    }
+
+    private void drawCurlShadow(Canvas canvas, float edgeX, int h) {
+        float shadowW = Math.max(24f, getWidth() * 0.055f);
+        shadowPaint.setShader(new LinearGradient(
+                edgeX, 0, edgeX + shadowW, 0,
+                Color.argb(130, 0, 0, 0), Color.TRANSPARENT, Shader.TileMode.CLAMP));
+        canvas.drawRect(edgeX, 0, edgeX + shadowW, h, shadowPaint);
+
+        float curlW = Math.max(12f, getWidth() * 0.025f);
+        edgePaint.setShader(new LinearGradient(
+                edgeX - curlW, 0, edgeX, 0,
+                Color.TRANSPARENT, Color.argb(45, 0, 0, 0), Shader.TileMode.CLAMP));
+        canvas.drawRect(edgeX - curlW, 0, edgeX, h, edgePaint);
+    }
+
     @Override
     protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
         if (bgBitmap == null) return;
         computeDstRect();
-        Paint shadow = new Paint(Paint.ANTI_ALIAS_FLAG);
-        shadow.setColor(Color.argb(45, 0, 0, 0));
-        canvas.drawRect(dstRect.left + 4, dstRect.top + 6, dstRect.right + 4, dstRect.bottom + 6, shadow);
-        canvas.drawBitmap(bgBitmap, null, dstRect, bmpPaint);
-        if (overlayBitmap != null) {
-            canvas.drawBitmap(overlayBitmap, null, dstRect, bmpPaint);
+
+        if (!editMode && dragDir != 0 && dragOffset > 0f && adjacentBitmap != null) {
+            int w = getWidth(), h = getHeight();
+            computeFitRect(adjacentBitmap, adjRect, 1.0f, 0f, 0f);
+            float progress = Math.max(0f, Math.min(1f, dragOffset / Math.max(1, w)));
+
+            if (dragDir > 0) {
+                float edgeX = w - dragOffset;
+                canvas.drawBitmap(adjacentBitmap, null, adjRect, bmpPaint);
+                Paint dim = new Paint();
+                dim.setColor(Color.argb(Math.round(70 * (1f - progress)), 0, 0, 0));
+                canvas.drawRect(Math.max(0, edgeX), 0, w, h, dim);
+
+                canvas.save();
+                canvas.clipRect(0, 0, edgeX, h);
+                canvas.translate(-dragOffset * 0.25f, 0);
+                canvas.drawColor(Color.parseColor("#111216"));
+                drawCurrentComposite(canvas);
+                canvas.restore();
+
+                drawCurlShadow(canvas, edgeX, h);
+            } else {
+                float edgeX = dragOffset;
+                drawCurrentComposite(canvas);
+                Paint dim = new Paint();
+                dim.setColor(Color.argb(Math.round(70 * progress), 0, 0, 0));
+                canvas.drawRect(Math.max(0, edgeX), 0, w, h, dim);
+
+                canvas.save();
+                canvas.clipRect(0, 0, edgeX, h);
+                canvas.translate(-(w - edgeX) * 0.25f, 0);
+                canvas.drawColor(Color.parseColor("#111216"));
+                canvas.drawBitmap(adjacentBitmap, null, adjRect, bmpPaint);
+                canvas.restore();
+
+                drawCurlShadow(canvas, edgeX, h);
+            }
+            return;
         }
-        // Live preview for straight line / rectangle
-        if (draggingShape) {
+
+        drawCurrentComposite(canvas);
+
+        if (editMode && draggingShape) {
             previewPaint.setColor(color);
             previewPaint.setStrokeWidth(Math.max(2f, strokeWidth * (dstRect.width() / Math.max(1f, bgBitmap.getWidth()))));
             float sx = toViewX(startBmpX), sy = toViewY(startBmpY);
@@ -216,6 +333,49 @@ public class AnnotateView extends View {
                 canvas.drawRect(Math.min(sx, ex), Math.min(sy, ey), Math.max(sx, ex), Math.max(sy, ey), previewPaint);
             }
         }
+    }
+
+    public void flipPageAnimated(int dir) {
+        if (pageListener == null || !pageListener.canFlip(dir)) return;
+        if (turnAnim != null && turnAnim.isRunning()) turnAnim.cancel();
+        recycleAdjacent();
+        adjacentBitmap = pageListener.getAdjacentPageBitmap(dir);
+        if (adjacentBitmap == null) {
+            pageListener.onFlipCompleted(dir);
+            return;
+        }
+        dragDir = dir;
+        dragOffset = 0f;
+        animateTurn(true);
+    }
+
+    private void animateTurn(boolean complete) {
+        int w = Math.max(1, getWidth());
+        float start = dragOffset;
+        float end = complete ? w : 0f;
+        long dur = Math.max(120, Math.min(340, Math.round(320f * Math.abs(end - start) / w)));
+        final int finalDir = dragDir;
+        turnAnim = ValueAnimator.ofFloat(start, end);
+        turnAnim.setDuration(dur);
+        turnAnim.setInterpolator(new DecelerateInterpolator());
+        turnAnim.addUpdateListener(a -> {
+            dragOffset = (Float) a.getAnimatedValue();
+            invalidate();
+        });
+        turnAnim.addListener(new AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(Animator animation) {
+                dragDir = 0;
+                dragOffset = 0f;
+                recycleAdjacent();
+                if (complete && pageListener != null) {
+                    pageListener.onFlipCompleted(finalDir);
+                } else {
+                    invalidate();
+                }
+            }
+        });
+        turnAnim.start();
     }
 
     @Override
@@ -232,9 +392,12 @@ public class AnnotateView extends View {
             if (!twoFingerMode || masked == MotionEvent.ACTION_POINTER_DOWN) {
                 if (currentPath != null) {
                     currentPath = null;
-                    undo(); // cancel accidental 1-finger dot before 2nd finger landed
+                    undo();
                 }
                 draggingShape = false;
+                draggingPage = false;
+                dragDir = 0;
+                dragOffset = 0f;
                 twoFingerMode = true;
                 lastMidX = mx;
                 lastMidY = my;
@@ -254,6 +417,79 @@ public class AnnotateView extends View {
             return true;
         }
 
+        // --- READING MODE (fullscreen book / photo flip + HUD toggle) ---
+        if (!editMode) {
+            float vx = e.getX(), vy = e.getY();
+            if (masked == MotionEvent.ACTION_DOWN) {
+                if (turnAnim != null && turnAnim.isRunning()) turnAnim.cancel();
+                downX = vx; downY = vy;
+                lastTouchX = vx; lastTouchY = vy;
+                draggingPage = false;
+                dragDir = 0;
+                dragOffset = 0f;
+                if (velTracker != null) velTracker.recycle();
+                velTracker = VelocityTracker.obtain();
+                velTracker.addMovement(e);
+                return true;
+            } else if (masked == MotionEvent.ACTION_MOVE) {
+                if (velTracker != null) velTracker.addMovement(e);
+                if (zoom > 1.05f) {
+                    panX += (vx - lastTouchX);
+                    panY += (vy - lastTouchY);
+                    lastTouchX = vx; lastTouchY = vy;
+                    invalidate();
+                    return true;
+                }
+                float dx = vx - downX;
+                float dy = vy - downY;
+                if (!draggingPage && Math.abs(dx) > 14 && Math.abs(dx) > Math.abs(dy) && pageListener != null) {
+                    int wantDir = dx < 0 ? 1 : -1;
+                    if (pageListener.canFlip(wantDir)) {
+                        draggingPage = true;
+                        dragDir = wantDir;
+                        recycleAdjacent();
+                        adjacentBitmap = pageListener.getAdjacentPageBitmap(wantDir);
+                    }
+                }
+                if (draggingPage) {
+                    float w = getWidth();
+                    dragOffset = dragDir > 0 ? Math.max(0f, Math.min(w, -dx)) : Math.max(0f, Math.min(w, dx));
+                    invalidate();
+                }
+                return true;
+            } else if (masked == MotionEvent.ACTION_UP || masked == MotionEvent.ACTION_CANCEL) {
+                float vxVel = 0f;
+                if (velTracker != null) {
+                    velTracker.addMovement(e);
+                    velTracker.computeCurrentVelocity(1000);
+                    vxVel = velTracker.getXVelocity();
+                    velTracker.recycle();
+                    velTracker = null;
+                }
+                if (draggingPage) {
+                    draggingPage = false;
+                    boolean fastFlick = (dragDir > 0 && vxVel < -500f) || (dragDir < 0 && vxVel > 500f);
+                    boolean pastThreshold = dragOffset > getWidth() * 0.22f;
+                    animateTurn(fastFlick || pastThreshold);
+                    return true;
+                }
+                float dx = vx - downX, dy = vy - downY;
+                if (Math.abs(dx) < 20 && Math.abs(dy) < 20 && pageListener != null) {
+                    float w = getWidth();
+                    if (zoom <= 1.05f && vx < w * 0.22f && pageListener.canFlip(-1)) {
+                        flipPageAnimated(-1);
+                    } else if (zoom <= 1.05f && vx > w * 0.78f && pageListener.canFlip(1)) {
+                        flipPageAnimated(1);
+                    } else {
+                        pageListener.onToggleHud();
+                    }
+                }
+                return true;
+            }
+            return true;
+        }
+
+        // --- EDIT MODE (stylus & markup tools) ---
         float vx = e.getX(), vy = e.getY();
         if (tool == TOOL_PAN) {
             if (masked == MotionEvent.ACTION_DOWN) {
