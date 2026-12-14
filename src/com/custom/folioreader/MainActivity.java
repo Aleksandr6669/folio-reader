@@ -271,15 +271,14 @@ public class MainActivity extends Activity {
         libGrid.setOnItemClickListener((p, v, pos, id) -> openDocItem(visibleDocs.get(pos)));
         libGrid.setOnItemLongClickListener((p, v, pos, id) -> {
             DocItem item = visibleDocs.get(pos);
-            new AlertDialog.Builder(this)
-                    .setTitle(item.name)
-                    .setMessage("Удалить файл из библиотеки?")
-                    .setPositiveButton("Удалить", (d, w) -> {
-                        new File(libDir(), item.fileName).delete();
-                        refreshLibrary();
-                    })
-                    .setNegativeButton("Отмена", null)
-                    .show();
+            AppleSheet sheet = new AppleSheet(root, item.name);
+            sheet.addActionRow(tr("Удалить из библиотеки", "Delete from Library"), Color.parseColor("#FF453A"), () -> {
+                new File(libDir(), item.fileName).delete();
+                refreshLibrary();
+                sheet.dismiss();
+            });
+            sheet.addActionRow(tr("Отмена", "Cancel"), Color.WHITE, sheet::dismiss);
+            sheet.show();
             return true;
         });
         libraryView.addView(libGrid, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
@@ -595,18 +594,19 @@ public class MainActivity extends Activity {
 
     private void showTocDialog() {
         if (currentChapters == null || currentChapters.length() == 0) return;
-        String[] titles = new String[currentChapters.length()];
+        AppleSheet sheet = new AppleSheet(root, tr("Оглавление", "Chapters"));
         for (int i = 0; i < currentChapters.length(); i++) {
+            final int idx = i;
             JSONObject ch = currentChapters.optJSONObject(i);
-            titles[i] = (i + 1) + ". " + (ch != null ? ch.optString("title", tr("Глава ", "Chapter ") + (i + 1)) : (tr("Глава ", "Chapter ") + (i + 1)));
+            String title = (i + 1) + ". " + (ch != null ? ch.optString("title", tr("Глава ", "Chapter ") + (i + 1)) : (tr("Глава ", "Chapter ") + (i + 1)));
+            int col = (i == currentChapterIdx) ? Color.parseColor("#0A84FF") : Color.WHITE;
+            sheet.addActionRow(title, col, () -> {
+                currentChapterIdx = idx;
+                loadCurrentChapter(0);
+                sheet.dismiss();
+            });
         }
-        new AlertDialog.Builder(this)
-                .setTitle(tr("Оглавление", "Chapters"))
-                .setItems(titles, (d, which) -> {
-                    currentChapterIdx = which;
-                    loadCurrentChapter(0);
-                })
-                .show();
+        sheet.show();
     }
 
     private void loadCurrentChapter(int page) {
@@ -616,101 +616,67 @@ public class MainActivity extends Activity {
     }
 
     private void showBookSettingsDialog() {
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(20), dp(14), dp(20), dp(10));
+        AppleSheet sheet = new AppleSheet(root, tr("Настройки", "Settings"));
 
-        // 1. Font size row
+        sheet.addSectionLabel(tr("Шрифт и размер", "Font & Size"));
         LinearLayout fontRow = new LinearLayout(this);
         fontRow.setOrientation(LinearLayout.HORIZONTAL);
-        fontRow.setGravity(Gravity.CENTER_VERTICAL);
-        Button fm = makeBtn(tr("A− Меньше", "A− Smaller"), Color.parseColor("#2A2D38"), Color.WHITE);
+        Button fm = makeBtn("A−", Color.parseColor("#232632"), Color.WHITE);
         fm.setOnClickListener(v -> bookPageView.changeFontSize(-2f));
-        Button fp = makeBtn(tr("A+ Больше", "A+ Larger"), Color.parseColor("#2A2D38"), Color.WHITE);
+        Button fp = makeBtn("A+", Color.parseColor("#232632"), Color.WHITE);
         fp.setOnClickListener(v -> bookPageView.changeFontSize(2f));
         LinearLayout.LayoutParams lp1 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         lp1.rightMargin = dp(8);
         fontRow.addView(fm, lp1);
         fontRow.addView(fp, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        box.addView(fontRow);
+        LinearLayout.LayoutParams frLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        frLp.bottomMargin = dp(8);
+        sheet.getContent().addView(fontRow, frLp);
 
-        // 2. Font family
-        Button styleBtn = makeBtn(tr("Шрифт: Serif / Sans", "Font: Serif / Sans"), Color.parseColor("#2A2D38"), Color.WHITE);
-        LinearLayout.LayoutParams stLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        stLp.topMargin = dp(8);
-        styleBtn.setOnClickListener(v -> bookPageView.toggleFont());
-        box.addView(styleBtn, stLp);
+        sheet.addSegmented(new String[]{"Serif", "Sans"}, bookPageView.isSerif() ? 0 : 1,
+                idx -> bookPageView.setSerif(idx == 0));
 
-        // 3. Paper theme
-        Button paperBtn = makeBtn(tr("Бумага / Белая / Ночь", "Paper / White / Night"), Color.parseColor("#2A2D38"), Color.WHITE);
-        LinearLayout.LayoutParams ppLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        ppLp.topMargin = dp(8);
-        paperBtn.setOnClickListener(v -> paperBtn.setText(tr("Тема: ", "Theme: ") + bookPageView.cycleTheme()));
-        box.addView(paperBtn, ppLp);
+        sheet.addSectionLabel(tr("Тема бумаги", "Paper Theme"));
+        sheet.addSegmented(
+                new String[]{tr("Бумага", "Paper"), tr("Белая", "White"), tr("Ночь", "Night")},
+                bookPageView.getThemeIdx(),
+                idx -> bookPageView.setTheme(idx));
 
-        // 4. Voice Engine (Online Natural vs Device/3rd-party TTS)
-        Button engBtn = makeBtn(
-                voiceReader.getEngine() == VoiceReader.ENGINE_ONLINE
-                        ? tr("🔊 Голос: Онлайн (естественный)", "🔊 Voice: Online (Natural)")
-                        : tr("🔊 Голос: Устройство / сторонний TTS", "🔊 Voice: Device / 3rd-party TTS"),
-                Color.parseColor("#007AFF"), Color.WHITE);
-        LinearLayout.LayoutParams enLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        enLp.topMargin = dp(12);
-        engBtn.setOnClickListener(v -> {
-            int next = voiceReader.getEngine() == VoiceReader.ENGINE_ONLINE ? VoiceReader.ENGINE_DEVICE : VoiceReader.ENGINE_ONLINE;
-            voiceReader.setEngine(next);
-            prefs.edit().putInt("tts_engine", next).apply();
-            engBtn.setText(next == VoiceReader.ENGINE_ONLINE
-                    ? tr("🔊 Голос: Онлайн (естественный)", "🔊 Voice: Online (Natural)")
-                    : tr("🔊 Голос: Устройство / сторонний TTS", "🔊 Voice: Device / 3rd-party TTS"));
-        });
-        box.addView(engBtn, enLp);
+        sheet.addSectionLabel(tr("Голосовая озвучка", "Voice Reading"));
+        sheet.addSegmented(
+                new String[]{tr("Онлайн (естеств.)", "Online (Natural)"), tr("Устройство / TTS", "Device / TTS")},
+                voiceReader.getEngine() == VoiceReader.ENGINE_ONLINE ? 0 : 1,
+                idx -> {
+                    int eng = idx == 0 ? VoiceReader.ENGINE_ONLINE : VoiceReader.ENGINE_DEVICE;
+                    voiceReader.setEngine(eng);
+                    prefs.edit().putInt("tts_engine", eng).apply();
+                });
 
-        // 5. Voice Speed
         float[] speeds = {0.8f, 1.0f, 1.25f, 1.5f};
-        Button spdBtn = makeBtn(tr("Скорость речи: ", "Speech speed: ") + voiceReader.getSpeed() + "x", Color.parseColor("#2A2D38"), Color.WHITE);
-        LinearLayout.LayoutParams spLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        spLp.topMargin = dp(8);
-        spdBtn.setOnClickListener(v -> {
-            int idx = 1;
-            for (int i = 0; i < speeds.length; i++) if (Math.abs(speeds[i] - voiceReader.getSpeed()) < 0.05f) idx = i;
-            float ns = speeds[(idx + 1) % speeds.length];
-            voiceReader.setSpeed(ns);
-            prefs.edit().putFloat("tts_speed", ns).apply();
-            spdBtn.setText(tr("Скорость речи: ", "Speech speed: ") + ns + "x");
+        int spdIdx = 1;
+        for (int i = 0; i < speeds.length; i++) if (Math.abs(speeds[i] - voiceReader.getSpeed()) < 0.05f) spdIdx = i;
+        sheet.addSegmented(new String[]{"0.8×", "1.0×", "1.25×", "1.5×"}, spdIdx, idx -> {
+            voiceReader.setSpeed(speeds[idx]);
+            prefs.edit().putFloat("tts_speed", speeds[idx]).apply();
         });
-        box.addView(spdBtn, spLp);
 
-        // 6. System / 3rd-party TTS engines settings
-        Button sysTtsBtn = makeBtn(tr("Установить / выбрать сторонний TTS", "Install / Pick 3rd-party TTS"), Color.parseColor("#2A2D38"), Color.WHITE);
-        LinearLayout.LayoutParams syLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        syLp.topMargin = dp(8);
-        sysTtsBtn.setOnClickListener(v -> {
-            try {
-                startActivity(new Intent("com.android.settings.TTS_SETTINGS"));
-            } catch (Exception e) {
-                Toast.makeText(this, tr("Откройте Настройки → Синтез речи", "Open Settings → Text-to-Speech"), Toast.LENGTH_LONG).show();
+        sheet.addActionRow(tr("Системные голоса Android  ›", "Android System Voices  ›"), Color.parseColor("#0A84FF"), () -> {
+            sheet.dismiss();
+            try { startActivity(new Intent("com.android.settings.TTS_SETTINGS")); } catch (Exception ignored) {}
+        });
+
+        sheet.addSectionLabel(tr("Язык интерфейса", "Interface Language"));
+        sheet.addSegmented(new String[]{"Русский", "English"}, langEn ? 1 : 0, idx -> {
+            boolean wantEn = (idx == 1);
+            if (wantEn != langEn) {
+                langEn = wantEn;
+                prefs.edit().putBoolean("lang_en", langEn).apply();
+                sheet.dismiss();
+                recreate();
             }
         });
-        box.addView(sysTtsBtn, syLp);
 
-        // 7. Language RU / EN
-        Button langBtn = makeBtn(langEn ? "Language: English (Switch to Русский)" : "Язык: Русский (Switch to English)", Color.parseColor("#2A2D38"), Color.WHITE);
-        LinearLayout.LayoutParams lgLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lgLp.topMargin = dp(12);
-        langBtn.setOnClickListener(v -> {
-            langEn = !langEn;
-            prefs.edit().putBoolean("lang_en", langEn).apply();
-            Toast.makeText(this, langEn ? "Language: English" : "Язык: Русский", Toast.LENGTH_SHORT).show();
-            recreate();
-        });
-        box.addView(langBtn, lgLp);
-
-        new AlertDialog.Builder(this)
-                .setTitle(tr("Настройки чтения и озвучки", "Reading & Voice Settings"))
-                .setView(box)
-                .setPositiveButton(tr("Готово", "Done"), null)
-                .show();
+        sheet.show();
     }
 
     private void openBookPageForEdit() {
@@ -965,10 +931,7 @@ public class MainActivity extends Activity {
             LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(dp(26), dp(26));
             slp.rightMargin = dp(6);
             sw.setLayoutParams(slp);
-            sw.setOnClickListener(v -> {
-                annotateView.setColor(col);
-                Toast.makeText(this, "Цвет выбран", Toast.LENGTH_SHORT).show();
-            });
+            sw.setOnClickListener(v -> annotateView.setColor(col));
             tools.addView(sw);
         }
 
@@ -1088,7 +1051,6 @@ public class MainActivity extends Activity {
         currentKind = item.kind;
 
         if ("book".equals(item.kind)) {
-            Toast.makeText(this, "Открываю книгу...", Toast.LENGTH_SHORT).show();
             new Thread(() -> {
                 try {
                     JSONObject book = BookParser.parseBook(f, item.name);
@@ -1260,40 +1222,28 @@ public class MainActivity extends Activity {
     }
 
     private void showSaveDialog() {
-        String[] items = {
-                "Сохранить пометки (в отдельный файл)",
-                "Экспорт →"
-        };
-        new AlertDialog.Builder(this)
-                .setTitle("Сохранение")
-                .setItems(items, (d, which) -> {
-                    if (which == 0) {
-                        saveCurrentOverlay();
-                        Toast.makeText(this, "Пометки сохранены отдельно!", Toast.LENGTH_SHORT).show();
-                    } else {
-                        showExportDialog();
-                    }
-                })
-                .show();
-    }
-
-    private void showExportDialog() {
-        List<String> items = new ArrayList<>();
-        List<Runnable> actions = new ArrayList<>();
+        AppleSheet sheet = new AppleSheet(root, tr("Сохранение и экспорт", "Save & Export"));
+        sheet.addActionRow(tr("💾 Сохранить пометки (в отдельный файл)", "💾 Save Notes (separate file)"), Color.WHITE, () -> {
+            saveCurrentOverlay();
+            sheet.dismiss();
+        });
         if ("pdf".equals(currentKind)) {
-            items.add("Экспортировать как PDF-файл (с пометками)");
-            actions.add(this::exportCurrentDoc);
+            sheet.addActionRow(tr("📄 Экспорт: PDF-файл (с пометками)", "📄 Export: PDF File (with notes)"), Color.parseColor("#0A84FF"), () -> {
+                sheet.dismiss();
+                exportCurrentDoc();
+            });
         } else if ("image".equals(currentKind)) {
-            items.add("Экспортировать как фото (PNG, с пометками)");
-            actions.add(this::exportCurrentDoc);
+            sheet.addActionRow(tr("🖼 Экспорт: Фото (PNG, с пометками)", "🖼 Export: Photo (PNG, with notes)"), Color.parseColor("#0A84FF"), () -> {
+                sheet.dismiss();
+                exportCurrentDoc();
+            });
         }
-        items.add("Экспортировать эту страницу как картинку (PNG, без кнопок)");
-        actions.add(() -> exportScreenshot(annotateView.captureScreenshot()));
-
-        new AlertDialog.Builder(this)
-                .setTitle("Экспорт")
-                .setItems(items.toArray(new String[0]), (d, which) -> actions.get(which).run())
-                .show();
+        sheet.addActionRow(tr("🖼 Экспорт: Эта страница как картинка (PNG)", "🖼 Export: Current Page as Image (PNG)"), Color.parseColor("#0A84FF"), () -> {
+            sheet.dismiss();
+            exportScreenshot(annotateView.captureScreenshot());
+        });
+        sheet.addActionRow(tr("Отмена", "Cancel"), Color.parseColor("#8E8E93"), sheet::dismiss);
+        sheet.show();
     }
 
     private void exportScreenshot(Bitmap bmp) {
@@ -1333,7 +1283,6 @@ public class MainActivity extends Activity {
 
     private void exportCurrentDoc() {
         saveCurrentOverlay();
-        Toast.makeText(this, "Подготавливаю файл...", Toast.LENGTH_SHORT).show();
         new Thread(() -> {
             try {
                 if ("pdf".equals(currentKind) && pdfRenderer != null) {
@@ -1464,7 +1413,6 @@ public class MainActivity extends Activity {
                     int n;
                     while ((n = is.read(buf)) > 0) os.write(buf, 0, n);
                     os.flush();
-                    runOnUiThread(() -> Toast.makeText(this, "Файл сохранён!", Toast.LENGTH_SHORT).show());
                 } catch (Exception e) {
                     runOnUiThread(() -> Toast.makeText(this, "Ошибка сохранения: " + e.getMessage(), Toast.LENGTH_LONG).show());
                 }

@@ -88,15 +88,27 @@ public class BookPageView extends View {
     }
 
     public void toggleFont() {
-        serif = !serif;
+        setSerif(!serif);
+    }
+
+    public void setSerif(boolean s) {
+        serif = s;
         applyTypography();
         paginate();
     }
 
-    public String cycleTheme() {
-        themeIdx = (themeIdx + 1) % 3;
+    public boolean isSerif() { return serif; }
+
+    public void setTheme(int idx) {
+        themeIdx = Math.max(0, Math.min(2, idx));
         applyTheme();
         invalidate();
+    }
+
+    public int getThemeIdx() { return themeIdx; }
+
+    public String cycleTheme() {
+        setTheme((themeIdx + 1) % 3);
         return themeIdx == 0 ? "Бумага" : (themeIdx == 1 ? "Белая" : "Ночь");
     }
 

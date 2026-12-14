@@ -1,0 +1,201 @@
+package com.custom.folioreader;
+
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
+import android.content.Context;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.animation.DecelerateInterpolator;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+/**
+ * Apple iOS / iPadOS frosted-glass bottom sheet with smooth backdrop fade + slide-up animation.
+ */
+public class AppleSheet {
+    private final FrameLayout parentRoot;
+    private final FrameLayout overlay;
+    private final LinearLayout sheetCard;
+    private final LinearLayout contentBox;
+    private final Context ctx;
+    private boolean dismissed = false;
+
+    public AppleSheet(FrameLayout root, String title) {
+        this.parentRoot = root;
+        this.ctx = root.getContext();
+
+        overlay = new FrameLayout(ctx);
+        overlay.setBackgroundColor(Color.argb(145, 0, 0, 0));
+        overlay.setAlpha(0f);
+        overlay.setClickable(true);
+        overlay.setOnClickListener(v -> dismiss());
+
+        sheetCard = new LinearLayout(ctx);
+        sheetCard.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(Color.argb(246, 26, 28, 36));
+        float r = dp(24);
+        bg.setCornerRadii(new float[]{r, r, r, r, 0, 0, 0, 0});
+        bg.setStroke(dp(1), Color.argb(38, 255, 255, 255));
+        sheetCard.setBackground(bg);
+        sheetCard.setPadding(dp(18), dp(10), dp(18), dp(22));
+        sheetCard.setClickable(true); // absorb taps inside sheet
+
+        // iOS grabber handle
+        View handle = new View(ctx);
+        GradientDrawable hBg = new GradientDrawable();
+        hBg.setColor(Color.argb(85, 255, 255, 255));
+        hBg.setCornerRadius(dp(3));
+        handle.setBackground(hBg);
+        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(dp(40), dp(5));
+        hlp.gravity = Gravity.CENTER_HORIZONTAL;
+        hlp.bottomMargin = dp(12);
+        sheetCard.addView(handle, hlp);
+
+        if (title != null && !title.isEmpty()) {
+            TextView tv = new TextView(ctx);
+            tv.setText(title);
+            tv.setTextColor(Color.WHITE);
+            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f);
+            tv.setTypeface(Typeface.DEFAULT_BOLD);
+            tv.setGravity(Gravity.CENTER);
+            tv.setPadding(0, 0, 0, dp(14));
+            sheetCard.addView(tv);
+        }
+
+        ScrollView scroll = new ScrollView(ctx);
+        scroll.setVerticalScrollBarEnabled(false);
+        contentBox = new LinearLayout(ctx);
+        contentBox.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(contentBox);
+
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        sheetCard.addView(scroll, slp);
+
+        FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
+        overlay.addView(sheetCard, clp);
+    }
+
+    public LinearLayout getContent() { return contentBox; }
+
+    public TextView addSectionLabel(String text) {
+        TextView tv = new TextView(ctx);
+        tv.setText(text.toUpperCase());
+        tv.setTextColor(Color.parseColor("#8E8E93"));
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
+        tv.setTypeface(Typeface.DEFAULT_BOLD);
+        tv.setPadding(dp(4), dp(10), dp(4), dp(6));
+        contentBox.addView(tv);
+        return tv;
+    }
+
+    public LinearLayout addSegmented(String[] labels, int activeIdx, SegListener listener) {
+        LinearLayout seg = new LinearLayout(ctx);
+        seg.setOrientation(LinearLayout.HORIZONTAL);
+        GradientDrawable sbg = new GradientDrawable();
+        sbg.setColor(Color.parseColor("#181A22"));
+        sbg.setCornerRadius(dp(12));
+        sbg.setStroke(dp(1), Color.argb(28, 255, 255, 255));
+        seg.setBackground(sbg);
+        seg.setPadding(dp(3), dp(3), dp(3), dp(3));
+
+        TextView[] items = new TextView[labels.length];
+        for (int i = 0; i < labels.length; i++) {
+            final int idx = i;
+            TextView item = new TextView(ctx);
+            item.setText(labels[i]);
+            item.setGravity(Gravity.CENTER);
+            item.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+            item.setTypeface(Typeface.DEFAULT_BOLD);
+            item.setPadding(dp(8), dp(9), dp(8), dp(9));
+            styleSegItem(item, i == activeIdx);
+            item.setOnClickListener(v -> {
+                for (int j = 0; j < items.length; j++) styleSegItem(items[j], j == idx);
+                if (listener != null) listener.onSelect(idx);
+            });
+            items[i] = item;
+            seg.addView(item, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        }
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = dp(8);
+        contentBox.addView(seg, lp);
+        return seg;
+    }
+
+    private void styleSegItem(TextView tv, boolean active) {
+        GradientDrawable gd = new GradientDrawable();
+        gd.setColor(active ? Color.parseColor("#0A84FF") : Color.TRANSPARENT);
+        gd.setCornerRadius(dp(9));
+        tv.setBackground(gd);
+        tv.setTextColor(active ? Color.WHITE : Color.parseColor("#A1A1AA"));
+    }
+
+    public TextView addActionRow(String label, int textColor, Runnable onClick) {
+        TextView row = new TextView(ctx);
+        row.setText(label);
+        row.setTextColor(textColor);
+        row.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
+        row.setTypeface(Typeface.DEFAULT_BOLD);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(16), dp(14), dp(16), dp(14));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(Color.parseColor("#232632"));
+        bg.setCornerRadius(dp(13));
+        bg.setStroke(dp(1), Color.argb(22, 255, 255, 255));
+        row.setBackground(bg);
+        row.setOnClickListener(v -> {
+            if (onClick != null) onClick.run();
+        });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = dp(8);
+        contentBox.addView(row, lp);
+        return row;
+    }
+
+    public void show() {
+        parentRoot.addView(overlay, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        sheetCard.setTranslationY(dp(420));
+        overlay.animate().alpha(1f).setDuration(200).start();
+        sheetCard.animate()
+                .translationY(0f)
+                .setDuration(260)
+                .setInterpolator(new DecelerateInterpolator(1.6f))
+                .start();
+    }
+
+    public void dismiss() {
+        if (dismissed) return;
+        dismissed = true;
+        overlay.animate().alpha(0f).setDuration(180).start();
+        sheetCard.animate()
+                .translationY(dp(420))
+                .setDuration(200)
+                .setInterpolator(new DecelerateInterpolator())
+                .setListener(new AnimatorListenerAdapter() {
+                    @Override
+                    public void onAnimationEnd(Animator animation) {
+                        parentRoot.removeView(overlay);
+                    }
+                }).start();
+    }
+
+    public interface SegListener {
+        void onSelect(int index);
+    }
+
+    private int dp(int v) {
+        return Math.round(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, ctx.getResources().getDisplayMetrics()));
+    }
+}
