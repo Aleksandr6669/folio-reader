@@ -7,6 +7,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.UtteranceProgressListener;
+import android.speech.tts.Voice;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -15,17 +16,25 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLEncoder;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 /**
- * Dual-engine voice reader for Folio Reader:
- * - ENGINE_DEVICE (0): Native Android TextToSpeech (supports any installed 3rd-party TTS engine)
- * - ENGINE_ONLINE (1): Online Neural/Natural Voice (streams natural MP3 speech sentence-by-sentence)
+ * Dual-engine VoiceReader with zero-echo synchronization and full Google/Android voice selection:
+ * - "online_google": Online Google Neural TTS (streams MP3 sentence-by-sentence)
+ * - Any installed Android/Google TTS voice (female/male/network/local) via tts.getVoices()
  */
 public class VoiceReader {
-    public static final int ENGINE_DEVICE = 0;
-    public static final int ENGINE_ONLINE = 1;
+    public static final String VOICE_ONLINE_GOOGLE = "online_google";
+
+    public static class VoiceOption {
+        public final String id;
+        public final String label;
+        public VoiceOption(String id, String label) { this.id = id; this.label = label; }
+    }
 
     public interface Listener {
         void onStateChanged(boolean playing);
@@ -34,12 +43,13 @@ public class VoiceReader {
 
     private final Context ctx;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private final Object mediaLock = new Object();
     private TextToSpeech tts;
     private boolean ttsReady = false;
     private MediaPlayer mediaPlayer;
-    private int engine = ENGINE_ONLINE;
+    private String selectedVoiceId = VOICE_ONLINE_GOOGLE;
     private float speed = 1.0f;
-    private boolean playing = false;
+    private volatile boolean playing = false;
     private volatile int sessionId = 0;
     private Listener listener;
 
@@ -51,10 +61,12 @@ public class VoiceReader {
                 tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
                     @Override public void onStart(String id) {}
                     @Override public void onError(String id) {
-                        mainHandler.post(() -> {
-                            playing = false;
-                            if (listener != null) listener.onStateChanged(false);
-                        });
+                        if (("page_" + sessionId).equals(id)) {
+                            mainHandler.post(() -> {
+                                playing = false;
+                                if (listener != null) listener.onStateChanged(false);
+                            });
+                        }
                     }
                     @Override public void onDone(String id) {
                         if (("page_" + sessionId).equals(id)) {
@@ -69,58 +81,127 @@ public class VoiceReader {
     }
 
     public void setListener(Listener l) { this.listener = l; }
-    public void setEngine(int e) { this.engine = e; }
-    public int getEngine() { return engine; }
+    public void setVoiceId(String id) { this.selectedVoiceId = (id != null && !id.isEmpty()) ? id : VOICE_ONLINE_GOOGLE; }
+    public String getVoiceId() { return selectedVoiceId; }
     public void setSpeed(float s) { this.speed = s; }
     public float getSpeed() { return speed; }
     public boolean isPlaying() { return playing; }
 
-    public void stop() {
-        sessionId++;
-        playing = false;
-        if (tts != null) {
-            try { tts.stop(); } catch (Exception ignored) {}
+    public List<VoiceOption> getAvailableVoices(boolean langEn) {
+        List<VoiceOption> list = new ArrayList<>();
+        list.add(new VoiceOption(VOICE_ONLINE_GOOGLE,
+                langEn ? "Online: Google (Natural)" : "Онлайн: Google (естественный)"));
+        if (ttsReady && tts != null) {
+            try {
+                Set<Voice> voices = tts.getVoices();
+                if (voices != null) {
+                    List<Voice> filtered = new ArrayList<>();
+                    for (Voice v : voices) {
+                        if (v == null || v.getLocale() == null) continue;
+                        String l = v.getLocale().getLanguage();
+                        if ("ru".equals(l) || "en".equals(l)) filtered.add(v);
+                    }
+                    Collections.sort(filtered, Comparator.comparing(v -> v.getLocale().getLanguage() + "_" + v.getName()));
+                    int ruIdx = 1, enIdx = 1;
+                    for (Voice v : filtered) {
+                        String l = v.getLocale().getLanguage();
+                        boolean net = v.isNetworkConnectionRequired();
+                        String tag = net ? (langEn ? "Neural/Net" : "Нейро/Сеть") : (langEn ? "Offline" : "Офлайн");
+                        String shortCode = v.getName();
+                        if (shortCode.length() > 14) shortCode = shortCode.substring(shortCode.length() - 10);
+                        String label;
+                        if ("ru".equals(l)) {
+                            label = (langEn ? "Google RU #" : "Google RU · Голос ") + (ruIdx++) + " (" + tag + ")";
+                        } else {
+                            label = (langEn ? "Google EN #" : "Google EN · Голос ") + (enIdx++) + " (" + tag + ")";
+                        }
+                        list.add(new VoiceOption(v.getName(), label));
+                        if (list.size() >= 18) break;
+                    }
+                }
+            } catch (Exception ignored) {}
         }
-        releasePlayer();
+        return list;
+    }
+
+    public void stop() {
+        synchronized (mediaLock) {
+            sessionId++;
+            playing = false;
+            if (tts != null) {
+                try { tts.stop(); } catch (Exception ignored) {}
+            }
+            releasePlayerLocked();
+        }
         mainHandler.post(() -> {
             if (listener != null) listener.onStateChanged(false);
         });
     }
 
-    private void releasePlayer() {
+    private void releasePlayerLocked() {
         if (mediaPlayer != null) {
             try { mediaPlayer.stop(); } catch (Exception ignored) {}
+            try { mediaPlayer.reset(); } catch (Exception ignored) {}
             try { mediaPlayer.release(); } catch (Exception ignored) {}
             mediaPlayer = null;
         }
     }
 
     public void speak(String rawText) {
-        stop();
-        if (rawText == null) return;
-        String clean = rawText.replaceAll("\\s+", " ").trim();
-        if (clean.isEmpty()) return;
+        final int mySession;
+        synchronized (mediaLock) {
+            sessionId++;
+            mySession = sessionId;
+            if (tts != null) {
+                try { tts.stop(); } catch (Exception ignored) {}
+            }
+            releasePlayerLocked();
+            if (rawText == null) {
+                playing = false;
+                return;
+            }
+            String clean = rawText.replaceAll("\\s+", " ").trim();
+            if (clean.isEmpty()) {
+                playing = false;
+                return;
+            }
+            playing = true;
+            mainHandler.post(() -> {
+                if (listener != null) listener.onStateChanged(true);
+            });
 
-        playing = true;
-        final int mySession = ++sessionId;
-        mainHandler.post(() -> {
-            if (listener != null) listener.onStateChanged(true);
-        });
-
-        String lang = detectLang(clean);
-        if (engine == ENGINE_ONLINE) {
-            speakOnline(clean, lang, mySession);
-        } else {
-            speakDevice(clean, lang, mySession);
+            String lang = detectLang(clean);
+            if (VOICE_ONLINE_GOOGLE.equals(selectedVoiceId)) {
+                speakOnline(clean, lang, mySession);
+            } else {
+                speakDevice(clean, lang, mySession);
+            }
         }
     }
 
     private void speakDevice(String text, String lang, int mySession) {
-        if (!ttsReady || tts == null) {
+        if (!ttsReady || tts == null || mySession != sessionId || !playing) {
             stop();
             return;
         }
-        tts.setLanguage("ru".equals(lang) ? new Locale("ru", "RU") : Locale.US);
+        boolean voiceSet = false;
+        if (selectedVoiceId != null && !VOICE_ONLINE_GOOGLE.equals(selectedVoiceId)) {
+            try {
+                Set<Voice> voices = tts.getVoices();
+                if (voices != null) {
+                    for (Voice v : voices) {
+                        if (selectedVoiceId.equals(v.getName())) {
+                            tts.setVoice(v);
+                            voiceSet = true;
+                            break;
+                        }
+                    }
+                }
+            } catch (Exception ignored) {}
+        }
+        if (!voiceSet) {
+            tts.setLanguage("ru".equals(lang) ? new Locale("ru", "RU") : Locale.US);
+        }
         tts.setSpeechRate(speed);
         tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "page_" + mySession);
     }
@@ -131,14 +212,18 @@ public class VoiceReader {
             try {
                 for (int i = 0; i < chunks.size(); i++) {
                     if (mySession != sessionId || !playing) return;
-                    String chunk = chunks.get(i);
-                    File mp3 = downloadOnlineTts(chunk, lang);
-                    if (mp3 == null || mySession != sessionId || !playing) {
-                        // Fallback to device TTS if offline
-                        if (mySession == sessionId && playing) {
-                            StringBuilder rem = new StringBuilder();
-                            for (int j = i; j < chunks.size(); j++) rem.append(chunks.get(j)).append(" ");
-                            speakDevice(rem.toString().trim(), lang, mySession);
+                    File mp3 = downloadOnlineTts(chunks.get(i), lang);
+                    if (mySession != sessionId || !playing) {
+                        if (mp3 != null) mp3.delete();
+                        return;
+                    }
+                    if (mp3 == null) {
+                        synchronized (mediaLock) {
+                            if (mySession == sessionId && playing) {
+                                StringBuilder rem = new StringBuilder();
+                                for (int j = i; j < chunks.size(); j++) rem.append(chunks.get(j)).append(" ");
+                                speakDevice(rem.toString().trim(), lang, mySession);
+                            }
                         }
                         return;
                     }
@@ -147,12 +232,12 @@ public class VoiceReader {
                 }
                 if (mySession == sessionId && playing) {
                     mainHandler.post(() -> {
-                        if (playing && listener != null) listener.onPageFinished();
+                        if (mySession == sessionId && playing && listener != null) listener.onPageFinished();
                     });
                 }
             } catch (Exception e) {
-                if (mySession == sessionId && playing) {
-                    speakDevice(text, lang, mySession);
+                synchronized (mediaLock) {
+                    if (mySession == sessionId && playing) speakDevice(text, lang, mySession);
                 }
             }
         }).start();
@@ -183,15 +268,12 @@ public class VoiceReader {
     }
 
     private void playFileSync(File file, int mySession) {
-        final Object lock = new Object();
+        final Object doneLock = new Object();
         final boolean[] done = {false};
-        mainHandler.post(() -> {
-            if (mySession != sessionId || !playing) {
-                synchronized (lock) { done[0] = true; lock.notifyAll(); }
-                return;
-            }
+        synchronized (mediaLock) {
+            if (mySession != sessionId || !playing) return;
             try {
-                releasePlayer();
+                releasePlayerLocked();
                 mediaPlayer = new MediaPlayer();
                 mediaPlayer.setAudioAttributes(new AudioAttributes.Builder()
                         .setUsage(AudioAttributes.USAGE_MEDIA)
@@ -199,24 +281,30 @@ public class VoiceReader {
                         .build());
                 mediaPlayer.setDataSource(file.getAbsolutePath());
                 mediaPlayer.setOnCompletionListener(mp -> {
-                    synchronized (lock) { done[0] = true; lock.notifyAll(); }
+                    synchronized (doneLock) { done[0] = true; doneLock.notifyAll(); }
                 });
                 mediaPlayer.setOnErrorListener((mp, what, extra) -> {
-                    synchronized (lock) { done[0] = true; lock.notifyAll(); }
+                    synchronized (doneLock) { done[0] = true; doneLock.notifyAll(); }
                     return true;
                 });
                 mediaPlayer.prepare();
                 try {
                     mediaPlayer.setPlaybackParams(mediaPlayer.getPlaybackParams().setSpeed(speed));
                 } catch (Exception ignored) {}
-                mediaPlayer.start();
+                if (mySession == sessionId && playing) {
+                    mediaPlayer.start();
+                } else {
+                    releasePlayerLocked();
+                    return;
+                }
             } catch (Exception e) {
-                synchronized (lock) { done[0] = true; lock.notifyAll(); }
+                releasePlayerLocked();
+                return;
             }
-        });
-        synchronized (lock) {
+        }
+        synchronized (doneLock) {
             while (!done[0] && mySession == sessionId && playing) {
-                try { lock.wait(250); } catch (InterruptedException ignored) { break; }
+                try { doneLock.wait(200); } catch (InterruptedException ignored) { break; }
             }
         }
     }
@@ -261,9 +349,11 @@ public class VoiceReader {
 
     public void destroy() {
         stop();
-        if (tts != null) {
-            try { tts.shutdown(); } catch (Exception ignored) {}
-            tts = null;
+        synchronized (mediaLock) {
+            if (tts != null) {
+                try { tts.shutdown(); } catch (Exception ignored) {}
+                tts = null;
+            }
         }
     }
 }

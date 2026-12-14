@@ -116,15 +116,22 @@ public class MainActivity extends Activity {
         langEn = prefs.getBoolean("lang_en", false);
 
         voiceReader = new VoiceReader(this);
-        voiceReader.setEngine(prefs.getInt("tts_engine", VoiceReader.ENGINE_ONLINE));
+        voiceReader.setVoiceId(prefs.getString("tts_voice_id", VoiceReader.VOICE_ONLINE_GOOGLE));
         voiceReader.setSpeed(prefs.getFloat("tts_speed", 1.0f));
         voiceReader.setListener(new VoiceReader.Listener() {
             @Override
             public void onStateChanged(boolean playing) {
                 if (bookVoiceBtn != null) {
-                    bookVoiceBtn.setText(playing ? tr("■ Стоп", "■ Stop") : tr("♪ Голос", "♪ Voice"));
+                    bookVoiceBtn.setText(playing ? tr("■ Стоп", "■ Stop") : tr("♪ Озвучка", "♪ Voice"));
                     bookVoiceBtn.setBackground(pillBg(playing ? Color.WHITE : Color.parseColor("#22252C"), 12, Color.argb(40, 255, 255, 255)));
                     bookVoiceBtn.setTextColor(playing ? Color.parseColor("#0E0F12") : Color.WHITE);
+                }
+                if (playing) {
+                    String title = bookTitleTxt != null ? bookTitleTxt.getText().toString() : "Folio Reader";
+                    String sub = bookPageLbl != null ? bookPageLbl.getText().toString() : "";
+                    VoiceService.updateNotification(MainActivity.this, title, sub, true);
+                } else {
+                    VoiceService.stopService(MainActivity.this);
                 }
             }
             @Override
@@ -135,6 +142,33 @@ public class MainActivity extends Activity {
                 } else {
                     voiceReader.stop();
                 }
+            }
+        });
+        VoiceService.setCallback(new VoiceService.ControlCallback() {
+            @Override public void onNotifPrev() {
+                runOnUiThread(() -> {
+                    if (bookPageView != null) {
+                        bookPageView.flipPage(-1);
+                        bookPageView.postDelayed(() -> voiceReader.speak(bookPageView.getCurrentPageText()), 360);
+                    }
+                });
+            }
+            @Override public void onNotifToggle() {
+                runOnUiThread(() -> {
+                    if (voiceReader.isPlaying()) voiceReader.stop();
+                    else if (bookPageView != null) voiceReader.speak(bookPageView.getCurrentPageText());
+                });
+            }
+            @Override public void onNotifNext() {
+                runOnUiThread(() -> {
+                    if (bookPageView != null && bookPageView.hasNextPage()) {
+                        bookPageView.flipPage(1);
+                        bookPageView.postDelayed(() -> voiceReader.speak(bookPageView.getCurrentPageText()), 360);
+                    }
+                });
+            }
+            @Override public void onNotifStop() {
+                runOnUiThread(() -> voiceReader.stop());
             }
         });
 
@@ -279,12 +313,17 @@ public class MainActivity extends Activity {
         libGrid.setOnItemLongClickListener((p, v, pos, id) -> {
             DocItem item = visibleDocs.get(pos);
             AppleSheet sheet = new AppleSheet(root, item.name);
+            sheet.addActionRow(tr("✎ Переименовать", "✎ Rename"), Color.WHITE, () -> {
+                sheet.dismiss();
+                showRenameBookSheet(item);
+            });
             sheet.addActionRow(tr("Удалить из библиотеки", "Delete from Library"), Color.parseColor("#FF453A"), () -> {
                 new File(libDir(), item.fileName).delete();
+                thumbCache.remove(item.fileName);
                 refreshLibrary();
                 sheet.dismiss();
             });
-            sheet.addActionRow(tr("Отмена", "Cancel"), Color.WHITE, sheet::dismiss);
+            sheet.addActionRow(tr("Отмена", "Cancel"), Color.parseColor("#8E8E93"), sheet::dismiss);
             sheet.show();
             return true;
         });
@@ -650,14 +689,10 @@ public class MainActivity extends Activity {
                 idx -> bookPageView.setTheme(idx));
 
         sheet.addSectionLabel(tr("Голосовая озвучка", "Voice Reading"));
-        sheet.addSegmented(
-                new String[]{tr("Онлайн (естеств.)", "Online (Natural)"), tr("Устройство / TTS", "Device / TTS")},
-                voiceReader.getEngine() == VoiceReader.ENGINE_ONLINE ? 0 : 1,
-                idx -> {
-                    int eng = idx == 0 ? VoiceReader.ENGINE_ONLINE : VoiceReader.ENGINE_DEVICE;
-                    voiceReader.setEngine(eng);
-                    prefs.edit().putInt("tts_engine", eng).apply();
-                });
+        sheet.addActionRow(tr("Выбрать голос  ›", "Choose Voice  ›"), Color.WHITE, () -> {
+            sheet.dismiss();
+            showVoicePickerSheet();
+        });
 
         float[] speeds = {0.8f, 1.0f, 1.25f, 1.5f};
         int spdIdx = 1;
@@ -667,7 +702,7 @@ public class MainActivity extends Activity {
             prefs.edit().putFloat("tts_speed", speeds[idx]).apply();
         });
 
-        sheet.addActionRow(tr("Системные голоса Android  ›", "Android System Voices  ›"), Color.parseColor("#0A84FF"), () -> {
+        sheet.addActionRow(tr("Системные голоса Android  ›", "Android System Voices  ›"), Color.parseColor("#D1D5DB"), () -> {
             sheet.dismiss();
             try { startActivity(new Intent("com.android.settings.TTS_SETTINGS")); } catch (Exception ignored) {}
         });
@@ -683,6 +718,53 @@ public class MainActivity extends Activity {
             }
         });
 
+        sheet.show();
+    }
+
+    private void showVoicePickerSheet() {
+        AppleSheet sheet = new AppleSheet(root, tr("Выбор голоса", "Choose Voice"));
+        String curId = voiceReader.getVoiceId();
+        for (VoiceReader.VoiceOption vo : voiceReader.getAvailableVoices(langEn)) {
+            boolean active = vo.id.equals(curId);
+            String label = (active ? "✓  " : "") + vo.label;
+            sheet.addActionRow(label, active ? Color.WHITE : Color.parseColor("#A1A1AA"), () -> {
+                voiceReader.setVoiceId(vo.id);
+                prefs.edit().putString("tts_voice_id", vo.id).apply();
+                sheet.dismiss();
+                if (voiceReader.isPlaying() && bookPageView != null) {
+                    voiceReader.speak(bookPageView.getCurrentPageText());
+                }
+            });
+        }
+        sheet.show();
+    }
+
+    private void showRenameBookSheet(DocItem item) {
+        AppleSheet sheet = new AppleSheet(root, tr("Переименовать", "Rename"));
+        android.widget.EditText et = new android.widget.EditText(this);
+        et.setText(item.name.replaceFirst("\\.[^.]+$", ""));
+        et.setTextColor(Color.WHITE);
+        et.setHintTextColor(Color.parseColor("#8E8E93"));
+        et.setSingleLine(true);
+        et.setBackground(pillBg(Color.parseColor("#22252C"), 12, Color.argb(40, 255, 255, 255)));
+        et.setPadding(dp(14), dp(12), dp(14), dp(12));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = dp(12);
+        sheet.getContent().addView(et, lp);
+
+        sheet.addActionRow(tr("Сохранить название", "Save Title"), Color.WHITE, () -> {
+            String nt = et.getText().toString().trim();
+            if (!nt.isEmpty()) {
+                int sep = item.fileName.indexOf("__");
+                String docId = sep >= 0 ? item.fileName.substring(0, sep) : md5Short(item.fileName);
+                prefs.edit().putString("title_" + docId, nt).apply();
+                thumbCache.remove(item.fileName);
+                new File(thumbDir(), md5Short(item.fileName) + ".jpg").delete();
+                refreshLibrary();
+            }
+            sheet.dismiss();
+        });
+        sheet.addActionRow(tr("Отмена", "Cancel"), Color.parseColor("#8E8E93"), sheet::dismiss);
         sheet.show();
     }
 
@@ -1116,6 +1198,14 @@ public class MainActivity extends Activity {
     private File libDir() { File d = new File(getFilesDir(), "library"); if (!d.exists()) d.mkdirs(); return d; }
     private File overlayDir() { File d = new File(getFilesDir(), "overlays"); if (!d.exists()) d.mkdirs(); return d; }
 
+    private static boolean isSupportedFile(String name) {
+        if (name == null) return false;
+        String l = name.toLowerCase();
+        return l.endsWith(".epub") || l.endsWith(".fb2") || l.endsWith(".fb2.zip") || l.endsWith(".txt")
+                || l.endsWith(".pdf")
+                || l.endsWith(".jpg") || l.endsWith(".jpeg") || l.endsWith(".png") || l.endsWith(".webp") || l.endsWith(".bmp");
+    }
+
     private static String fileKind(String name) {
         String l = name.toLowerCase();
         if (l.endsWith(".pdf")) return "pdf";
@@ -1132,12 +1222,15 @@ public class MainActivity extends Activity {
                 if (!f.isFile()) continue;
                 String fn = f.getName();
                 int sep = fn.indexOf("__");
-                String display = sep >= 0 ? fn.substring(sep + 2) : fn;
-                String kind = fileKind(display);
+                String docId = sep >= 0 ? fn.substring(0, sep) : md5Short(fn);
+                String rawName = sep >= 0 ? fn.substring(sep + 2) : fn;
+                if (!isSupportedFile(rawName)) continue;
+                String kind = fileKind(rawName);
                 if (!"all".equals(libFilter) && !libFilter.equals(kind)) continue;
+                String customTitle = prefs.getString("title_" + docId, null);
                 DocItem item = new DocItem();
                 item.fileName = fn;
-                item.name = display;
+                item.name = (customTitle != null && !customTitle.isEmpty()) ? customTitle : rawName;
                 item.kind = kind;
                 item.sizeKb = Math.max(1, f.length() / 1024);
                 visibleDocs.add(item);
@@ -1542,6 +1635,15 @@ public class MainActivity extends Activity {
         new Thread(() -> {
             try {
                 String name = queryDisplayName(uri);
+                if (!isSupportedFile(name)) {
+                    runOnUiThread(() -> {
+                        AppleSheet sheet = new AppleSheet(root, tr("Формат не поддерживается", "Unsupported Format"));
+                        sheet.addSectionLabel(tr("Поддерживаемые форматы: EPUB, FB2, TXT, PDF, JPG, PNG, WEBP", "Supported: EPUB, FB2, TXT, PDF, JPG, PNG, WEBP"));
+                        sheet.addActionRow(tr("Понятно", "OK"), Color.WHITE, sheet::dismiss);
+                        sheet.show();
+                    });
+                    return;
+                }
                 String safeName = name.replaceAll("[^a-zA-Z0-9а-яА-ЯёЁ._ -]", "_");
                 String docId = md5Short(uri.toString() + ":" + safeName);
                 File dest = new File(libDir(), docId + "__" + safeName);
@@ -1550,6 +1652,16 @@ public class MainActivity extends Activity {
                     byte[] buf = new byte[16384];
                     int n;
                     while ((n = is.read(buf)) > 0) fos.write(buf, 0, n);
+                }
+                // Auto-extract real book title from EPUB/FB2 metadata if available
+                if ("book".equals(fileKind(safeName)) && prefs.getString("title_" + docId, null) == null) {
+                    try {
+                        JSONObject book = BookParser.parseBook(dest, safeName);
+                        String metaTitle = book.optString("title", "").trim();
+                        if (!metaTitle.isEmpty() && !metaTitle.equalsIgnoreCase(safeName)) {
+                            prefs.edit().putString("title_" + docId, metaTitle).apply();
+                        }
+                    } catch (Exception ignored) {}
                 }
                 runOnUiThread(() -> {
                     refreshLibrary();
