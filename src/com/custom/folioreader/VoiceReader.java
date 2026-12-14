@@ -52,11 +52,46 @@ public class VoiceReader {
     private TextToSpeech tts;
     private boolean ttsReady = false;
     private MediaPlayer mediaPlayer;
+    private android.media.AudioTrack keepAliveTrack;
     private String selectedVoiceId = VOICE_ONLINE_GOOGLE;
     private float speed = 1.0f;
     private volatile boolean playing = false;
     private volatile int sessionId = 0;
     private Listener listener;
+
+    private void startKeepAlive() {
+        try {
+            if (keepAliveTrack != null) return;
+            int minBuf = android.media.AudioTrack.getMinBufferSize(
+                    16000, android.media.AudioFormat.CHANNEL_OUT_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT);
+            int bufSize = Math.max(minBuf, 3200);
+            keepAliveTrack = new android.media.AudioTrack.Builder()
+                    .setAudioAttributes(new AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                            .build())
+                    .setAudioFormat(new android.media.AudioFormat.Builder()
+                            .setSampleRate(16000)
+                            .setEncoding(android.media.AudioFormat.ENCODING_PCM_16BIT)
+                            .setChannelMask(android.media.AudioFormat.CHANNEL_OUT_MONO)
+                            .build())
+                    .setBufferSizeInBytes(bufSize)
+                    .setTransferMode(android.media.AudioTrack.MODE_STATIC)
+                    .build();
+            byte[] silence = new byte[bufSize];
+            keepAliveTrack.write(silence, 0, silence.length);
+            keepAliveTrack.setLoopPoints(0, bufSize / 2, -1);
+            keepAliveTrack.play();
+        } catch (Exception ignored) {}
+    }
+
+    private void stopKeepAlive() {
+        if (keepAliveTrack != null) {
+            try { keepAliveTrack.pause(); } catch (Exception ignored) {}
+            try { keepAliveTrack.release(); } catch (Exception ignored) {}
+            keepAliveTrack = null;
+        }
+    }
 
     public VoiceReader(Context ctx) {
         this.ctx = ctx.getApplicationContext();
@@ -150,30 +185,16 @@ public class VoiceReader {
     }
 
     public void stop() {
-        final MediaPlayer toFade;
         synchronized (mediaLock) {
             sessionId++;
             playing = false;
             if (tts != null) {
                 try { tts.stop(); } catch (Exception ignored) {}
             }
-            toFade = mediaPlayer;
-            mediaPlayer = null;
-        }
-        if (toFade != null) {
-            new Thread(() -> {
-                try {
-                    for (int step = 6; step >= 0; step--) {
-                        float vol = step / 7f;
-                        toFade.setVolume(vol, vol);
-                        Thread.sleep(5);
-                    }
-                    toFade.pause();
-                } catch (Exception ignored) {}
-                try { toFade.stop(); } catch (Exception ignored) {}
-                try { toFade.reset(); } catch (Exception ignored) {}
-                try { toFade.release(); } catch (Exception ignored) {}
-            }).start();
+            if (mediaPlayer != null) {
+                try { mediaPlayer.setVolume(0f, 0f); } catch (Exception ignored) {}
+                try { if (mediaPlayer.isPlaying()) mediaPlayer.pause(); } catch (Exception ignored) {}
+            }
         }
         mainHandler.post(() -> {
             if (listener != null) {
@@ -185,7 +206,7 @@ public class VoiceReader {
 
     private void releasePlayerLocked() {
         if (mediaPlayer != null) {
-            try { mediaPlayer.stop(); } catch (Exception ignored) {}
+            try { mediaPlayer.setVolume(0f, 0f); } catch (Exception ignored) {}
             try { mediaPlayer.reset(); } catch (Exception ignored) {}
             try { mediaPlayer.release(); } catch (Exception ignored) {}
             mediaPlayer = null;
@@ -200,11 +221,15 @@ public class VoiceReader {
             if (tts != null) {
                 try { tts.stop(); } catch (Exception ignored) {}
             }
-            releasePlayerLocked();
+            if (mediaPlayer != null) {
+                try { mediaPlayer.setVolume(0f, 0f); } catch (Exception ignored) {}
+                try { if (mediaPlayer.isPlaying()) mediaPlayer.pause(); } catch (Exception ignored) {}
+            }
             if (rawText == null || rawText.trim().isEmpty()) {
                 playing = false;
                 return;
             }
+            startKeepAlive();
             playing = true;
             mainHandler.post(() -> {
                 if (listener != null) listener.onStateChanged(true);
@@ -360,8 +385,11 @@ public class VoiceReader {
         synchronized (mediaLock) {
             if (mySession != sessionId || !playing) return;
             try {
-                releasePlayerLocked();
-                mediaPlayer = new MediaPlayer();
+                if (mediaPlayer == null) {
+                    mediaPlayer = new MediaPlayer();
+                } else {
+                    mediaPlayer.reset();
+                }
                 mediaPlayer.setAudioAttributes(new AudioAttributes.Builder()
                         .setUsage(AudioAttributes.USAGE_MEDIA)
                         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
@@ -381,23 +409,9 @@ public class VoiceReader {
                     } catch (Exception ignored) {}
                 }
                 if (mySession == sessionId && playing) {
-                    mediaPlayer.setVolume(0f, 0f);
+                    mediaPlayer.setVolume(1f, 1f);
                     mediaPlayer.start();
-                    final MediaPlayer mpRef = mediaPlayer;
-                    new Thread(() -> {
-                        try {
-                            for (int step = 1; step <= 7; step++) {
-                                Thread.sleep(5);
-                                float vol = step / 7f;
-                                synchronized (mediaLock) {
-                                    if (mediaPlayer == mpRef && playing) mpRef.setVolume(vol, vol);
-                                    else break;
-                                }
-                            }
-                        } catch (Exception ignored) {}
-                    }).start();
                 } else {
-                    releasePlayerLocked();
                     return;
                 }
             } catch (Exception e) {
@@ -408,12 +422,6 @@ public class VoiceReader {
         synchronized (doneLock) {
             while (!done[0] && mySession == sessionId && playing) {
                 try { doneLock.wait(150); } catch (InterruptedException ignored) { break; }
-            }
-        }
-        synchronized (mediaLock) {
-            if (done[0] && mediaPlayer != null) {
-                try { mediaPlayer.release(); } catch (Exception ignored) {}
-                mediaPlayer = null;
             }
         }
     }
