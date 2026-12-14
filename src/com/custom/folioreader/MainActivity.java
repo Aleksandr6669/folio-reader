@@ -69,17 +69,16 @@ public class MainActivity extends Activity {
 
     // Book Reader
     private BookPageView bookPageView;
-    private HorizontalScrollView bookTopBar;
-    private LinearLayout bookBotBar;
+    private LinearLayout bookTopBar, bookBotBar;
     private TextView bookTitleTxt, bookPageLbl;
     private JSONArray currentChapters;
     private int currentChapterIdx = 0;
 
     // PDF / Image Reader & Annotator
     private AnnotateView annotateView;
-    private HorizontalScrollView canvasTopPill, canvasEditTopPill, canvasBotDock;
-    private LinearLayout canvasReadBotPill;
-    private TextView canvasTitleTxt, pdfPageLbl;
+    private LinearLayout canvasTopPill, canvasEditTopPill, canvasReadBotPill;
+    private HorizontalScrollView canvasBotDock;
+    private TextView canvasTitleTxt, canvasEditTitleTxt, pdfPageLbl;
     private final List<Button> toolButtons = new ArrayList<>();
     private final float[] SIZES = {1.5f, 3f, 5f, 8f, 13f};
     private final String[] SIZE_LABELS = {"XXS", "XS", "S", "M", "L"};
@@ -475,24 +474,39 @@ public class MainActivity extends Activity {
         });
         bookView.addView(bookPageView, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        // Floating Top Bar (adaptive horizontally scrollable for phone & tablet)
-        bookTopBar = new HorizontalScrollView(this);
-        bookTopBar.setHorizontalScrollBarEnabled(false);
-        bookTopBar.setBackgroundColor(Color.argb(238, 20, 22, 28));
-        bookTopBar.setPadding(dp(8), dp(26), dp(8), dp(10));
+        // Floating Top Bar (2-row unified dark glass: Row 1 = Back + Title, Row 2 = Actions)
+        bookTopBar = new LinearLayout(this);
+        bookTopBar.setOrientation(LinearLayout.VERTICAL);
+        bookTopBar.setBackground(pillBg(Color.argb(242, 24, 26, 32), 20, Color.argb(35, 255, 255, 255)));
+        bookTopBar.setPadding(dp(10), dp(8), dp(10), dp(8));
+        bookTopBar.setElevation(dp(8));
 
+        LinearLayout bookHeadRow = new LinearLayout(this);
+        bookHeadRow.setOrientation(LinearLayout.HORIZONTAL);
+        bookHeadRow.setGravity(Gravity.CENTER_VERTICAL);
+
+        Button back = makeBtn("←", Color.parseColor("#2A2D38"), Color.WHITE);
+        back.setOnClickListener(v -> showScreen(0));
+        bookHeadRow.addView(back);
+
+        bookTitleTxt = new TextView(this);
+        bookTitleTxt.setTextColor(Color.WHITE);
+        bookTitleTxt.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
+        bookTitleTxt.setTypeface(Typeface.DEFAULT_BOLD);
+        bookTitleTxt.setSingleLine(true);
+        bookTitleTxt.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        bookTitleTxt.setPadding(dp(10), 0, dp(6), 0);
+        bookHeadRow.addView(bookTitleTxt, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        bookTopBar.addView(bookHeadRow);
+
+        HorizontalScrollView bookActScroll = new HorizontalScrollView(this);
+        bookActScroll.setHorizontalScrollBarEnabled(false);
         LinearLayout bookTopRow = new LinearLayout(this);
         bookTopRow.setOrientation(LinearLayout.HORIZONTAL);
         bookTopRow.setGravity(Gravity.CENTER_VERTICAL);
+        bookTopRow.setPadding(0, dp(8), 0, 0);
 
-        Button back = makeBtn("←", Color.parseColor("#2A2D38"), Color.WHITE);
-        LinearLayout.LayoutParams bkLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        bkLp.rightMargin = dp(6);
-        back.setLayoutParams(bkLp);
-        back.setOnClickListener(v -> showScreen(0));
-        bookTopRow.addView(back);
-
-        Button editBookBtn = makeBtn("✏️ Ред.", Color.parseColor("#007AFF"), Color.WHITE);
+        Button editBookBtn = makeBtn("✏️ Редактировать", Color.parseColor("#007AFF"), Color.WHITE);
         LinearLayout.LayoutParams ebLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         ebLp.rightMargin = dp(6);
         editBookBtn.setLayoutParams(ebLp);
@@ -513,24 +527,17 @@ public class MainActivity extends Activity {
         tocBtn.setOnClickListener(v -> showTocDialog());
         bookTopRow.addView(tocBtn);
 
-        Button shotBtn = makeBtn("📷", Color.parseColor("#2A2D38"), Color.WHITE);
-        LinearLayout.LayoutParams shLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        shLp.rightMargin = dp(8);
-        shotBtn.setLayoutParams(shLp);
+        Button shotBtn = makeBtn("📷 Скриншот", Color.parseColor("#2A2D38"), Color.WHITE);
         shotBtn.setOnClickListener(v -> exportScreenshot(bookPageView.captureScreenshot()));
         bookTopRow.addView(shotBtn);
 
-        bookTitleTxt = new TextView(this);
-        bookTitleTxt.setTextColor(Color.WHITE);
-        bookTitleTxt.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
-        bookTitleTxt.setTypeface(Typeface.DEFAULT_BOLD);
-        bookTitleTxt.setSingleLine(true);
-        bookTitleTxt.setPadding(dp(4), 0, dp(10), 0);
-        bookTopRow.addView(bookTitleTxt);
-
-        bookTopBar.addView(bookTopRow);
+        bookActScroll.addView(bookTopRow);
+        bookTopBar.addView(bookActScroll);
         bookTopBar.setVisibility(View.GONE);
-        bookView.addView(bookTopBar, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP));
+        FrameLayout.LayoutParams bTopLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP);
+        bTopLp.setMargins(dp(10), dp(28), dp(10), 0);
+        bookView.addView(bookTopBar, bTopLp);
 
         // Floating Bottom Bar (hidden until summoned)
         bookBotBar = new LinearLayout(this);
@@ -666,55 +673,58 @@ public class MainActivity extends Activity {
         canvasView.addView(annotateView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        // Reading Mode Top HUD (adaptive horizontally scrollable, hidden by default until tapped)
-        canvasTopPill = new HorizontalScrollView(this);
-        canvasTopPill.setHorizontalScrollBarEnabled(false);
-        canvasTopPill.setBackground(pillBg(Color.argb(238, 24, 26, 32), 20, Color.argb(35, 255, 255, 255)));
-        canvasTopPill.setClipToOutline(true);
+        // Reading Mode Top HUD (2-row unified dark glass: Row 1 = Back + Title, Row 2 = Actions)
+        canvasTopPill = new LinearLayout(this);
+        canvasTopPill.setOrientation(LinearLayout.VERTICAL);
+        canvasTopPill.setBackground(pillBg(Color.argb(242, 24, 26, 32), 20, Color.argb(35, 255, 255, 255)));
+        canvasTopPill.setPadding(dp(10), dp(8), dp(10), dp(8));
         canvasTopPill.setElevation(dp(8));
 
+        LinearLayout readHeadRow = new LinearLayout(this);
+        readHeadRow.setOrientation(LinearLayout.HORIZONTAL);
+        readHeadRow.setGravity(Gravity.CENTER_VERTICAL);
+
+        Button back = makeBtn("←", Color.parseColor("#2A2D38"), Color.WHITE);
+        back.setOnClickListener(v -> { saveCurrentOverlay(); showScreen(0); });
+        readHeadRow.addView(back);
+
+        canvasTitleTxt = new TextView(this);
+        canvasTitleTxt.setTextColor(Color.WHITE);
+        canvasTitleTxt.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
+        canvasTitleTxt.setTypeface(Typeface.DEFAULT_BOLD);
+        canvasTitleTxt.setSingleLine(true);
+        canvasTitleTxt.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        canvasTitleTxt.setPadding(dp(10), 0, dp(6), 0);
+        readHeadRow.addView(canvasTitleTxt, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        canvasTopPill.addView(readHeadRow);
+
+        HorizontalScrollView readActScroll = new HorizontalScrollView(this);
+        readActScroll.setHorizontalScrollBarEnabled(false);
         LinearLayout readTopRow = new LinearLayout(this);
         readTopRow.setOrientation(LinearLayout.HORIZONTAL);
         readTopRow.setGravity(Gravity.CENTER_VERTICAL);
-        readTopRow.setPadding(dp(8), dp(6), dp(8), dp(6));
+        readTopRow.setPadding(0, dp(8), 0, 0);
 
-        Button back = makeBtn("←", Color.parseColor("#2A2D38"), Color.WHITE);
-        LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        bLp.rightMargin = dp(6);
-        back.setLayoutParams(bLp);
-        back.setOnClickListener(v -> { saveCurrentOverlay(); showScreen(0); });
-        readTopRow.addView(back);
-
-        Button editBtn = makeBtn("✏️ Ред.", Color.parseColor("#007AFF"), Color.WHITE);
+        Button editBtn = makeBtn("✏️ Редактировать", Color.parseColor("#007AFF"), Color.WHITE);
         LinearLayout.LayoutParams editLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         editLp.rightMargin = dp(6);
         editBtn.setLayoutParams(editLp);
         editBtn.setOnClickListener(v -> setCanvasEditMode(true));
         readTopRow.addView(editBtn);
 
-        Button shotBtn = makeBtn("📷", Color.parseColor("#2A2D38"), Color.WHITE);
+        Button shotBtn = makeBtn("📷 Скриншот", Color.parseColor("#2A2D38"), Color.WHITE);
         LinearLayout.LayoutParams shotLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         shotLp.rightMargin = dp(6);
         shotBtn.setLayoutParams(shotLp);
         shotBtn.setOnClickListener(v -> exportScreenshot(annotateView.captureScreenshot()));
         readTopRow.addView(shotBtn);
 
-        Button saveReadBtn = makeBtn("💾", Color.parseColor("#2A2D38"), Color.WHITE);
-        LinearLayout.LayoutParams srLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        srLp.rightMargin = dp(8);
-        saveReadBtn.setLayoutParams(srLp);
+        Button saveReadBtn = makeBtn("💾 Сохранить", Color.parseColor("#2A2D38"), Color.WHITE);
         saveReadBtn.setOnClickListener(v -> showSaveDialog());
         readTopRow.addView(saveReadBtn);
 
-        canvasTitleTxt = new TextView(this);
-        canvasTitleTxt.setTextColor(Color.WHITE);
-        canvasTitleTxt.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
-        canvasTitleTxt.setTypeface(Typeface.DEFAULT_BOLD);
-        canvasTitleTxt.setSingleLine(true);
-        canvasTitleTxt.setPadding(dp(4), 0, dp(8), 0);
-        readTopRow.addView(canvasTitleTxt);
-
-        canvasTopPill.addView(readTopRow);
+        readActScroll.addView(readTopRow);
+        canvasTopPill.addView(readActScroll);
         FrameLayout.LayoutParams topLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP);
         topLp.setMargins(dp(10), dp(28), dp(10), 0);
@@ -725,7 +735,7 @@ public class MainActivity extends Activity {
         canvasReadBotPill = new LinearLayout(this);
         canvasReadBotPill.setOrientation(LinearLayout.HORIZONTAL);
         canvasReadBotPill.setGravity(Gravity.CENTER_VERTICAL);
-        canvasReadBotPill.setBackground(pillBg(Color.argb(235, 24, 26, 32), 20, Color.argb(35, 255, 255, 255)));
+        canvasReadBotPill.setBackground(pillBg(Color.argb(242, 24, 26, 32), 20, Color.argb(35, 255, 255, 255)));
         canvasReadBotPill.setPadding(dp(12), dp(6), dp(12), dp(6));
         canvasReadBotPill.setElevation(dp(8));
 
@@ -750,51 +760,64 @@ public class MainActivity extends Activity {
         canvasReadBotPill.setVisibility(View.GONE);
         canvasView.addView(canvasReadBotPill, readBotLp);
 
-        // Edit Mode Top Bar (adaptive horizontally scrollable, shown ONLY in Edit Mode)
-        canvasEditTopPill = new HorizontalScrollView(this);
-        canvasEditTopPill.setHorizontalScrollBarEnabled(false);
-        canvasEditTopPill.setBackground(pillBg(Color.argb(238, 255, 255, 255), 22, Color.argb(35, 0, 0, 0)));
-        canvasEditTopPill.setClipToOutline(true);
+        // Edit Mode Top Bar (SAME 2-row dark glass design as Reading Mode!)
+        canvasEditTopPill = new LinearLayout(this);
+        canvasEditTopPill.setOrientation(LinearLayout.VERTICAL);
+        canvasEditTopPill.setBackground(pillBg(Color.argb(242, 24, 26, 32), 20, Color.argb(35, 255, 255, 255)));
+        canvasEditTopPill.setPadding(dp(10), dp(8), dp(10), dp(8));
         canvasEditTopPill.setElevation(dp(8));
 
-        LinearLayout editTopRow = new LinearLayout(this);
-        editTopRow.setOrientation(LinearLayout.HORIZONTAL);
-        editTopRow.setGravity(Gravity.CENTER_VERTICAL);
-        editTopRow.setPadding(dp(8), dp(6), dp(8), dp(6));
+        LinearLayout editHeadRow = new LinearLayout(this);
+        editHeadRow.setOrientation(LinearLayout.HORIZONTAL);
+        editHeadRow.setGravity(Gravity.CENTER_VERTICAL);
 
         Button doneBtn = makeBtn("✓ Готово", Color.parseColor("#16A34A"), Color.WHITE);
-        LinearLayout.LayoutParams dLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        dLp.rightMargin = dp(6);
-        doneBtn.setLayoutParams(dLp);
         doneBtn.setOnClickListener(v -> {
             saveCurrentOverlay();
             if ("book".equals(currentKind)) showScreen(1);
             else setCanvasEditMode(false);
         });
-        editTopRow.addView(doneBtn);
+        editHeadRow.addView(doneBtn);
 
-        Button undoBtn = makeBtn("↩", Color.parseColor("#F2F2F7"), Color.parseColor("#1C1C1E"));
+        canvasEditTitleTxt = new TextView(this);
+        canvasEditTitleTxt.setTextColor(Color.WHITE);
+        canvasEditTitleTxt.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
+        canvasEditTitleTxt.setTypeface(Typeface.DEFAULT_BOLD);
+        canvasEditTitleTxt.setSingleLine(true);
+        canvasEditTitleTxt.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        canvasEditTitleTxt.setPadding(dp(10), 0, dp(6), 0);
+        editHeadRow.addView(canvasEditTitleTxt, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        canvasEditTopPill.addView(editHeadRow);
+
+        HorizontalScrollView editActScroll = new HorizontalScrollView(this);
+        editActScroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout editTopRow = new LinearLayout(this);
+        editTopRow.setOrientation(LinearLayout.HORIZONTAL);
+        editTopRow.setGravity(Gravity.CENTER_VERTICAL);
+        editTopRow.setPadding(0, dp(8), 0, 0);
+
+        Button undoBtn = makeBtn("↩", Color.parseColor("#2A2D38"), Color.WHITE);
         LinearLayout.LayoutParams uLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        uLp.rightMargin = dp(4);
+        uLp.rightMargin = dp(6);
         undoBtn.setLayoutParams(uLp);
         undoBtn.setOnClickListener(v -> annotateView.undo());
         editTopRow.addView(undoBtn);
 
-        Button redoBtn = makeBtn("↪", Color.parseColor("#F2F2F7"), Color.parseColor("#1C1C1E"));
+        Button redoBtn = makeBtn("↪", Color.parseColor("#2A2D38"), Color.WHITE);
         LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        rLp.rightMargin = dp(4);
+        rLp.rightMargin = dp(6);
         redoBtn.setLayoutParams(rLp);
         redoBtn.setOnClickListener(v -> annotateView.redo());
         editTopRow.addView(redoBtn);
 
-        Button zm = makeBtn("−", Color.parseColor("#F2F2F7"), Color.parseColor("#1C1C1E"));
+        Button zm = makeBtn("−", Color.parseColor("#2A2D38"), Color.WHITE);
         LinearLayout.LayoutParams zmLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        zmLp.rightMargin = dp(4);
+        zmLp.rightMargin = dp(6);
         zm.setLayoutParams(zmLp);
         zm.setOnClickListener(v -> annotateView.setZoom(annotateView.getZoom() - 0.25f));
         editTopRow.addView(zm);
 
-        Button zp = makeBtn("+", Color.parseColor("#F2F2F7"), Color.parseColor("#1C1C1E"));
+        Button zp = makeBtn("+", Color.parseColor("#2A2D38"), Color.WHITE);
         LinearLayout.LayoutParams zpLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         zpLp.rightMargin = dp(6);
         zp.setLayoutParams(zpLp);
@@ -805,23 +828,24 @@ public class MainActivity extends Activity {
         saveEditBtn.setOnClickListener(v -> showSaveDialog());
         editTopRow.addView(saveEditBtn);
 
-        canvasEditTopPill.addView(editTopRow);
+        editActScroll.addView(editTopRow);
+        canvasEditTopPill.addView(editActScroll);
         FrameLayout.LayoutParams editTopLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP);
         editTopLp.setMargins(dp(10), dp(28), dp(10), 0);
         canvasEditTopPill.setVisibility(View.GONE);
         canvasView.addView(canvasEditTopPill, editTopLp);
 
-        // Floating bottom Apple Markup dock (shown ONLY in Edit Mode)
+        // Floating bottom tools dock (SAME dark glass design!)
         canvasBotDock = new HorizontalScrollView(this);
         canvasBotDock.setHorizontalScrollBarEnabled(false);
-        canvasBotDock.setBackground(pillBg(Color.argb(238, 255, 255, 255), 24, Color.argb(35, 0, 0, 0)));
+        canvasBotDock.setBackground(pillBg(Color.argb(242, 24, 26, 32), 20, Color.argb(35, 255, 255, 255)));
         canvasBotDock.setElevation(dp(10));
 
         LinearLayout tools = new LinearLayout(this);
         tools.setOrientation(LinearLayout.HORIZONTAL);
         tools.setGravity(Gravity.CENTER_VERTICAL);
-        tools.setPadding(dp(12), dp(8), dp(12), dp(8));
+        tools.setPadding(dp(10), dp(8), dp(10), dp(8));
 
         Object[][] toolDefs = {
                 {AnnotateView.TOOL_PAN, "✋ Рука"},
@@ -838,7 +862,7 @@ public class MainActivity extends Activity {
         };
         for (Object[] td : toolDefs) {
             int tId = (Integer) td[0];
-            Button tb = makeBtn((String) td[1], Color.parseColor("#F2F2F7"), Color.parseColor("#1C1C1E"));
+            Button tb = makeBtn((String) td[1], Color.parseColor("#2A2D38"), Color.WHITE);
             tb.setTag(tId);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             lp.rightMargin = dp(6);
@@ -848,7 +872,7 @@ public class MainActivity extends Activity {
             tools.addView(tb);
         }
 
-        Button szBtn = makeBtn("Толщина: XS", Color.parseColor("#F2F2F7"), Color.parseColor("#1C1C1E"));
+        Button szBtn = makeBtn("Толщина: XS", Color.parseColor("#2A2D38"), Color.WHITE);
         LinearLayout.LayoutParams szLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         szLp.rightMargin = dp(8);
         szBtn.setLayoutParams(szLp);
@@ -860,14 +884,14 @@ public class MainActivity extends Activity {
         tools.addView(szBtn);
 
         int[] palette = {
-                Color.parseColor("#1D4ED8"), Color.parseColor("#111827"),
-                Color.parseColor("#DC2626"), Color.parseColor("#16A34A"),
-                Color.parseColor("#7C3AED"), Color.parseColor("#FACC15"),
+                Color.parseColor("#3B82F6"), Color.parseColor("#111827"),
+                Color.parseColor("#EF4444"), Color.parseColor("#22C55E"),
+                Color.parseColor("#A855F7"), Color.parseColor("#FACC15"),
                 Color.WHITE
         };
         for (int col : palette) {
             View sw = new View(this);
-            sw.setBackground(pillBg(col, 14, Color.argb(90, 0, 0, 0)));
+            sw.setBackground(pillBg(col, 14, Color.argb(140, 255, 255, 255)));
             LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(dp(26), dp(26));
             slp.rightMargin = dp(6);
             sw.setLayoutParams(slp);
@@ -878,7 +902,7 @@ public class MainActivity extends Activity {
             tools.addView(sw);
         }
 
-        Button clrBtn = makeBtn("Очистить", Color.parseColor("#FEE2E2"), Color.parseColor("#B91C1C"));
+        Button clrBtn = makeBtn("Очистить", Color.parseColor("#7F1D1D"), Color.parseColor("#FECACA"));
         clrBtn.setOnClickListener(v -> annotateView.clearOverlay());
         tools.addView(clrBtn);
 
@@ -888,7 +912,7 @@ public class MainActivity extends Activity {
 
         FrameLayout.LayoutParams botLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
-        botLp.setMargins(dp(12), 0, dp(12), dp(12));
+        botLp.setMargins(dp(10), 0, dp(10), dp(12));
         canvasView.addView(canvasBotDock, botLp);
 
         selectTool(AnnotateView.TOOL_PEN);
@@ -896,7 +920,10 @@ public class MainActivity extends Activity {
 
     private void setCanvasEditMode(boolean edit) {
         annotateView.setEditMode(edit);
-        if (edit) canvasHudVisible = false;
+        if (edit) {
+            canvasHudVisible = false;
+            if (canvasEditTitleTxt != null && currentName != null) canvasEditTitleTxt.setText(currentName);
+        }
         updateCanvasBars();
     }
 
@@ -914,8 +941,8 @@ public class MainActivity extends Activity {
         annotateView.setTool(tId);
         for (Button b : toolButtons) {
             boolean on = ((Integer) b.getTag()) == tId;
-            b.setBackground(pillBg(on ? Color.parseColor("#007AFF") : Color.parseColor("#F2F2F7"), 14, 0));
-            b.setTextColor(on ? Color.WHITE : Color.parseColor("#1C1C1E"));
+            b.setBackground(pillBg(on ? Color.parseColor("#007AFF") : Color.parseColor("#2A2D38"), 12, Color.argb(35, 255, 255, 255)));
+            b.setTextColor(Color.WHITE);
         }
     }
 

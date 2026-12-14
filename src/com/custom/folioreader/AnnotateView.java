@@ -116,7 +116,7 @@ public class AnnotateView extends View {
     public void setPageListener(PageListener l) { this.pageListener = l; }
     public void setEditMode(boolean edit) {
         this.editMode = edit;
-        setBackgroundColor(edit ? Color.parseColor("#E5E5EA") : Color.parseColor("#111216"));
+        setBackgroundColor(Color.parseColor("#111216"));
         invalidate();
     }
     public boolean isEditMode() { return editMode; }
