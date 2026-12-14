@@ -369,7 +369,7 @@ public class MainActivity extends Activity {
     }
 
     private Bitmap getOrBuildCover(DocItem item) {
-        File tf = new File(thumbDir(), md5Short(item.fileName) + ".jpg");
+        File tf = new File(thumbDir(), "v2_" + md5Short(item.fileName) + ".jpg");
         if (tf.exists()) {
             Bitmap b = BitmapFactory.decodeFile(tf.getAbsolutePath());
             if (b != null) return b;
@@ -706,10 +706,6 @@ public class MainActivity extends Activity {
                     voiceReader.setVoiceId(vid);
                     prefs.edit().putString("tts_voice_id", vid).apply();
                 });
-        sheet.addActionRow(tr("Выбрать голос Google  ›", "Choose Google Voice  ›"), Color.WHITE, () -> {
-            sheet.dismiss();
-            showVoicePickerSheet();
-        });
 
         float[] speeds = {0.8f, 1.0f, 1.25f, 1.5f};
         int spdIdx = 1;
