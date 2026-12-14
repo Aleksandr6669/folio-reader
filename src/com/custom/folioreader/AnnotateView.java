@@ -12,8 +12,12 @@ import android.graphics.PorterDuffXfermode;
 import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.view.MotionEvent;
+import android.view.ScaleGestureDetector;
 import android.view.View;
+import android.widget.ArrayAdapter;
 import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.Spinner;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -39,15 +43,20 @@ public class AnnotateView extends View {
 
     private int tool = TOOL_PEN;
     private int color = Color.parseColor("#1D4ED8"); // Classic blue pen default
-    private float strokeWidth = 6f;
+    private float strokeWidth = 3.0f;                // Finer default for tests & cursive
+    private float textSizePx = 28f;
+    private int textFontIdx = 0;                     // 0=Sans, 1=Bold, 2=Italic, 3=Serif
     private float zoom = 1.0f;
     private float panX = 0f, panY = 0f;
 
     private float startBmpX, startBmpY, curBmpX, curBmpY;
     private float lastTouchX, lastTouchY;
+    private float lastMidX, lastMidY;
+    private boolean twoFingerMode = false;
     private boolean draggingShape = false;
     private Path currentPath;
 
+    private final ScaleGestureDetector scaleDetector;
     private final Paint drawPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint previewPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint bmpPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
@@ -56,13 +65,21 @@ public class AnnotateView extends View {
 
     public AnnotateView(Context ctx) {
         super(ctx);
-        setBackgroundColor(Color.parseColor("#E5E5EA")); // Clean Apple Books / Preview canvas gray
+        setBackgroundColor(Color.parseColor("#E5E5EA"));
         drawPaint.setStyle(Paint.Style.STROKE);
         drawPaint.setStrokeCap(Paint.Cap.ROUND);
         drawPaint.setStrokeJoin(Paint.Join.ROUND);
         previewPaint.setStyle(Paint.Style.STROKE);
         previewPaint.setStrokeCap(Paint.Cap.ROUND);
         previewPaint.setStrokeJoin(Paint.Join.ROUND);
+        scaleDetector = new ScaleGestureDetector(ctx, new ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            @Override
+            public boolean onScale(ScaleGestureDetector d) {
+                zoom = Math.max(0.6f, Math.min(4.5f, zoom * d.getScaleFactor()));
+                invalidate();
+                return true;
+            }
+        });
     }
 
     public void setOnModifiedListener(Runnable r) { this.onModifiedListener = r; }
@@ -204,14 +221,44 @@ public class AnnotateView extends View {
     @Override
     public boolean onTouchEvent(MotionEvent e) {
         if (bgBitmap == null || overlayCanvas == null) return false;
+        scaleDetector.onTouchEvent(e);
         computeDstRect();
-        float vx = e.getX(), vy = e.getY();
 
-        // Allow 2-finger pan/scroll anytime, or 1-finger in PAN mode
+        int masked = e.getActionMasked();
+        // Two fingers ALWAYS pan & zoom in ANY mode!
+        if (e.getPointerCount() >= 2) {
+            float mx = (e.getX(0) + e.getX(1)) / 2f;
+            float my = (e.getY(0) + e.getY(1)) / 2f;
+            if (!twoFingerMode || masked == MotionEvent.ACTION_POINTER_DOWN) {
+                if (currentPath != null) {
+                    currentPath = null;
+                    undo(); // cancel accidental 1-finger dot before 2nd finger landed
+                }
+                draggingShape = false;
+                twoFingerMode = true;
+                lastMidX = mx;
+                lastMidY = my;
+            } else if (masked == MotionEvent.ACTION_MOVE) {
+                panX += (mx - lastMidX);
+                panY += (my - lastMidY);
+                lastMidX = mx;
+                lastMidY = my;
+                invalidate();
+            }
+            return true;
+        }
+        if (twoFingerMode) {
+            if (masked == MotionEvent.ACTION_UP || masked == MotionEvent.ACTION_CANCEL) {
+                twoFingerMode = false;
+            }
+            return true;
+        }
+
+        float vx = e.getX(), vy = e.getY();
         if (tool == TOOL_PAN) {
-            if (e.getAction() == MotionEvent.ACTION_DOWN) {
+            if (masked == MotionEvent.ACTION_DOWN) {
                 lastTouchX = vx; lastTouchY = vy;
-            } else if (e.getAction() == MotionEvent.ACTION_MOVE) {
+            } else if (masked == MotionEvent.ACTION_MOVE) {
                 panX += (vx - lastTouchX);
                 panY += (vy - lastTouchY);
                 lastTouchX = vx; lastTouchY = vy;
@@ -221,9 +268,7 @@ public class AnnotateView extends View {
         }
 
         float bx = toBmpX(vx), by = toBmpY(vy);
-        int action = e.getAction();
-
-        if (action == MotionEvent.ACTION_DOWN) {
+        if (masked == MotionEvent.ACTION_DOWN) {
             if (tool == TOOL_TEXT) {
                 promptAndDrawText(bx, by);
                 return true;
@@ -247,14 +292,13 @@ public class AnnotateView extends View {
             currentPath.moveTo(bx, by);
             lastTouchX = bx; lastTouchY = by;
             return true;
-        } else if (action == MotionEvent.ACTION_MOVE) {
+        } else if (masked == MotionEvent.ACTION_MOVE) {
             if (draggingShape) {
                 curBmpX = bx; curBmpY = by;
                 invalidate();
                 return true;
             }
             if (currentPath != null) {
-                // Smooth quadratic Bezier for natural cursive handwriting with stylus
                 currentPath.quadTo(lastTouchX, lastTouchY, (bx + lastTouchX) / 2f, (by + lastTouchY) / 2f);
                 lastTouchX = bx; lastTouchY = by;
                 applyPaintForTool();
@@ -262,7 +306,7 @@ public class AnnotateView extends View {
                 invalidate();
                 return true;
             }
-        } else if (action == MotionEvent.ACTION_UP) {
+        } else if (masked == MotionEvent.ACTION_UP) {
             if (draggingShape) {
                 draggingShape = false;
                 pushUndo();
@@ -303,7 +347,7 @@ public class AnnotateView extends View {
         } else if (tool == TOOL_PENCIL) {
             drawPaint.setColor(color);
             drawPaint.setAlpha(215);
-            drawPaint.setStrokeWidth(Math.max(2f, strokeWidth * 0.55f));
+            drawPaint.setStrokeWidth(Math.max(1.5f, strokeWidth * 0.55f));
         } else {
             drawPaint.setColor(color);
             drawPaint.setStrokeWidth(strokeWidth);
@@ -314,10 +358,10 @@ public class AnnotateView extends View {
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         p.setStyle(Paint.Style.STROKE);
         p.setColor(color);
-        p.setStrokeWidth(Math.max(4f, strokeWidth * 1.25f));
+        p.setStrokeWidth(Math.max(2.2f, strokeWidth * 1.15f));
         p.setStrokeCap(Paint.Cap.ROUND);
         p.setStrokeJoin(Paint.Join.ROUND);
-        float r = strokeWidth * 4.2f + 14f;
+        float r = strokeWidth * 3.0f + 8f;
         if (tool == TOOL_CHECK) {
             Path path = new Path();
             path.moveTo(x - r * 0.7f, y);
@@ -333,19 +377,45 @@ public class AnnotateView extends View {
     }
 
     private void promptAndDrawText(float x, float y) {
+        LinearLayout box = new LinearLayout(getContext());
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(40, 20, 40, 10);
+
         EditText input = new EditText(getContext());
         input.setHint("Введите текст или ответ...");
+        box.addView(input);
+
+        Spinner spFont = new Spinner(getContext());
+        String[] fontNames = {"Обычный (Sans)", "Жирный (Bold)", "Прописной / Курсив", "Книжный (Serif)"};
+        spFont.setAdapter(new ArrayAdapter<>(getContext(), android.R.layout.simple_spinner_dropdown_item, fontNames));
+        spFont.setSelection(textFontIdx);
+        box.addView(spFont);
+
+        Spinner spSize = new Spinner(getContext());
+        String[] sizeNames = {"Размер: 18 (очень мелкий)", "Размер: 24 (мелкий)", "Размер: 32 (средний)", "Размер: 44 (крупный)", "Размер: 60 (очень крупный)"};
+        float[] sizeVals = {18f, 24f, 32f, 44f, 60f};
+        spSize.setAdapter(new ArrayAdapter<>(getContext(), android.R.layout.simple_spinner_dropdown_item, sizeNames));
+        int curSzIdx = 1;
+        for (int i = 0; i < sizeVals.length; i++) if (Math.abs(sizeVals[i] - textSizePx) < 4f) curSzIdx = i;
+        spSize.setSelection(curSzIdx);
+        box.addView(spSize);
+
         new AlertDialog.Builder(getContext())
                 .setTitle("Вставить текст")
-                .setView(input)
+                .setView(box)
                 .setPositiveButton("Вставить", (d, w) -> {
                     String txt = input.getText().toString().trim();
                     if (!txt.isEmpty()) {
+                        textFontIdx = spFont.getSelectedItemPosition();
+                        textSizePx = sizeVals[spSize.getSelectedItemPosition()];
                         pushUndo();
                         Paint tp = new Paint(Paint.ANTI_ALIAS_FLAG);
                         tp.setColor(color);
-                        tp.setTypeface(Typeface.DEFAULT_BOLD);
-                        tp.setTextSize(strokeWidth * 4.5f + 22f);
+                        tp.setTextSize(textSizePx);
+                        if (textFontIdx == 1) tp.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
+                        else if (textFontIdx == 2) tp.setTypeface(Typeface.create(Typeface.SERIF, Typeface.ITALIC));
+                        else if (textFontIdx == 3) tp.setTypeface(Typeface.SERIF);
+                        else tp.setTypeface(Typeface.SANS_SERIF);
                         overlayCanvas.drawText(txt, x, y, tp);
                         notifyModified();
                         invalidate();

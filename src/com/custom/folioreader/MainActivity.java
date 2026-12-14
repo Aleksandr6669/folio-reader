@@ -77,8 +77,8 @@ public class MainActivity extends Activity {
     private TextView canvasTitleTxt, pdfPageLbl;
     private LinearLayout pdfNavGroup;
     private final List<Button> toolButtons = new ArrayList<>();
-    private final float[] SIZES = {3f, 6f, 10f, 16f};
-    private final String[] SIZE_LABELS = {"XS", "S", "M", "L"};
+    private final float[] SIZES = {1.5f, 3f, 5f, 8f, 13f};
+    private final String[] SIZE_LABELS = {"XXS", "XS", "S", "M", "L"};
     private int sizeIdx = 1;
     private ParcelFileDescriptor pdfPfd;
     private PdfRenderer pdfRenderer;
@@ -572,11 +572,12 @@ public class MainActivity extends Activity {
         clrBtn.setOnClickListener(v -> annotateView.clearOverlay());
         tools.addView(clrBtn);
 
+        canvasBotDock.setClipToOutline(true);
         canvasBotDock.addView(tools);
 
         FrameLayout.LayoutParams botLp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-        botLp.setMargins(dp(14), 0, dp(14), dp(14));
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
+        botLp.setMargins(dp(12), 0, dp(12), dp(12));
         canvasView.addView(canvasBotDock, botLp);
 
         selectTool(AnnotateView.TOOL_PEN);
