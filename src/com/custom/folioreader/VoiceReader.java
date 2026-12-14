@@ -150,13 +150,30 @@ public class VoiceReader {
     }
 
     public void stop() {
+        final MediaPlayer toFade;
         synchronized (mediaLock) {
             sessionId++;
             playing = false;
             if (tts != null) {
                 try { tts.stop(); } catch (Exception ignored) {}
             }
-            releasePlayerLocked();
+            toFade = mediaPlayer;
+            mediaPlayer = null;
+        }
+        if (toFade != null) {
+            new Thread(() -> {
+                try {
+                    for (int step = 6; step >= 0; step--) {
+                        float vol = step / 7f;
+                        toFade.setVolume(vol, vol);
+                        Thread.sleep(5);
+                    }
+                    toFade.pause();
+                } catch (Exception ignored) {}
+                try { toFade.stop(); } catch (Exception ignored) {}
+                try { toFade.reset(); } catch (Exception ignored) {}
+                try { toFade.release(); } catch (Exception ignored) {}
+            }).start();
         }
         mainHandler.post(() -> {
             if (listener != null) {
