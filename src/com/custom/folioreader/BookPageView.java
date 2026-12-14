@@ -28,6 +28,7 @@ public class BookPageView extends View {
         void onPageChanged(int pageIndex, int totalPages);
         void onToggleHud();
         void onTextSelected(String word, String sentence, String paragraph);
+        void onChapterBoundary(int dir);
     }
 
     private final List<CharSequence> pages = new ArrayList<>();
@@ -223,7 +224,8 @@ public class BookPageView extends View {
             pages.add("");
             pageLayouts.add(StaticLayout.Builder.obtain("", 0, 0, textPaint, availW).build());
         }
-        currentPage = Math.max(0, Math.min(pages.size() - 1, currentPage));
+        if (currentPage < 0) currentPage = pages.size() - 1;
+        else currentPage = Math.max(0, Math.min(pages.size() - 1, currentPage));
         notifyPage();
         invalidate();
     }
@@ -333,8 +335,14 @@ public class BookPageView extends View {
     }
 
     public void flipPage(int dir) {
-        if (dir > 0 && currentPage + 1 >= pages.size()) return;
-        if (dir < 0 && currentPage - 1 < 0) return;
+        if (dir > 0 && currentPage + 1 >= pages.size()) {
+            if (listener != null) listener.onChapterBoundary(1);
+            return;
+        }
+        if (dir < 0 && currentPage - 1 < 0) {
+            if (listener != null) listener.onChapterBoundary(-1);
+            return;
+        }
         if (turnAnim != null && turnAnim.isRunning()) turnAnim.cancel();
         dragDir = dir;
         dragOffset = 0f;
@@ -500,6 +508,15 @@ public class BookPageView extends View {
             }
             float dx = e.getX() - downX;
             float dy = e.getY() - downY;
+            if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy)) {
+                if (dx < 0 && currentPage + 1 >= pages.size() && listener != null) {
+                    listener.onChapterBoundary(1);
+                    return true;
+                } else if (dx > 0 && currentPage - 1 < 0 && listener != null) {
+                    listener.onChapterBoundary(-1);
+                    return true;
+                }
+            }
             if (Math.abs(dx) < 20 && Math.abs(dy) < 20) {
                 float w = getWidth();
                 if (e.getX() < w * 0.25f) flipPage(-1);

@@ -71,7 +71,7 @@ public class MainActivity extends Activity {
     private BookPageView bookPageView;
     private LinearLayout bookTopBar, bookBotBar;
     private TextView bookTitleTxt, bookPageLbl;
-    private Button bookVoiceBtn;
+    private Button bookVoiceBtn, bookPrevBtn, bookNextBtn;
     private VoiceReader voiceReader;
     private boolean langEn = false;
     private JSONArray currentChapters;
@@ -602,6 +602,14 @@ public class MainActivity extends Activity {
             @Override
             public void onPageChanged(int pageIndex, int totalPages) {
                 if (bookPageLbl != null) bookPageLbl.setText((pageIndex + 1) + " / " + totalPages);
+                if (bookPrevBtn != null) {
+                    boolean prevCh = (pageIndex == 0 && currentChapterIdx > 0);
+                    bookPrevBtn.setText(prevCh ? tr("← Пред. глава", "← Prev Ch.") : tr("← Назад", "← Prev"));
+                }
+                if (bookNextBtn != null) {
+                    boolean nextCh = (pageIndex + 1 >= totalPages && currentChapters != null && currentChapterIdx + 1 < currentChapters.length());
+                    bookNextBtn.setText(nextCh ? tr("След. глава →", "Next Ch. →") : tr("Вперёд →", "Next →"));
+                }
                 if (currentDocId != null) {
                     prefs.edit().putInt("pg_" + currentDocId, pageIndex).putInt("ch_" + currentDocId, currentChapterIdx).apply();
                 }
@@ -615,6 +623,17 @@ public class MainActivity extends Activity {
             @Override
             public void onTextSelected(String word, String sentence, String paragraph) {
                 showTextActionSheet(word, sentence, paragraph);
+            }
+            @Override
+            public void onChapterBoundary(int dir) {
+                if (currentChapters == null || currentChapters.length() == 0) return;
+                if (dir > 0 && currentChapterIdx + 1 < currentChapters.length()) {
+                    currentChapterIdx++;
+                    loadCurrentChapter(0);
+                } else if (dir < 0 && currentChapterIdx > 0) {
+                    currentChapterIdx--;
+                    loadCurrentChapter(-1);
+                }
             }
         });
         bookView.addView(bookPageView, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -690,9 +709,9 @@ public class MainActivity extends Activity {
         bookBotBar.setBackgroundColor(Color.argb(244, 20, 22, 28));
         bookBotBar.setPadding(dp(20), dp(10), dp(20), dp(12));
 
-        Button prevP = makeBtn(tr("← Назад", "← Prev"), Color.parseColor("#2A2D38"), Color.WHITE);
-        prevP.setOnClickListener(v -> bookPageView.flipPage(-1));
-        bookBotBar.addView(prevP);
+        bookPrevBtn = makeBtn(tr("← Назад", "← Prev"), Color.parseColor("#2A2D38"), Color.WHITE);
+        bookPrevBtn.setOnClickListener(v -> bookPageView.flipPage(-1));
+        bookBotBar.addView(bookPrevBtn);
 
         bookPageLbl = new TextView(this);
         bookPageLbl.setTextColor(Color.parseColor("#D1D5DB"));
@@ -700,9 +719,9 @@ public class MainActivity extends Activity {
         bookPageLbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
         bookBotBar.addView(bookPageLbl, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        Button nextP = makeBtn(tr("Вперёд →", "Next →"), Color.parseColor("#2A2D38"), Color.WHITE);
-        nextP.setOnClickListener(v -> bookPageView.flipPage(1));
-        bookBotBar.addView(nextP);
+        bookNextBtn = makeBtn(tr("Вперёд →", "Next →"), Color.parseColor("#2A2D38"), Color.WHITE);
+        bookNextBtn.setOnClickListener(v -> bookPageView.flipPage(1));
+        bookBotBar.addView(bookNextBtn);
 
         bookBotBar.setVisibility(View.GONE);
         bookView.addView(bookBotBar, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));

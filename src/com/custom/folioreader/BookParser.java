@@ -27,15 +27,58 @@ public class BookParser {
 
     public static JSONObject parseBook(File file, String displayName) throws Exception {
         String lower = displayName.toLowerCase();
+        JSONObject book;
         if (lower.endsWith(".epub")) {
-            return parseEpub(file, displayName);
+            book = parseEpub(file, displayName);
         } else if (lower.endsWith(".fb2.zip")) {
-            return parseFb2Zip(file, displayName);
+            book = parseFb2Zip(file, displayName);
         } else if (lower.endsWith(".fb2")) {
-            return parseFb2Bytes(readFile(file), displayName);
+            book = parseFb2Bytes(readFile(file), displayName);
         } else {
-            return parsePlainText(readFile(file), displayName);
+            book = parsePlainText(readFile(file), displayName);
         }
+        ensureCoverChapter(book, file, displayName);
+        return book;
+    }
+
+    private static void ensureCoverChapter(JSONObject book, File file, String displayName) {
+        try {
+            JSONArray chapters = book.optJSONArray("chapters");
+            if (chapters == null) return;
+            String title = book.optString("title", "").trim();
+            if (title.isEmpty()) title = displayName.replaceFirst("\\.[^.]+$", "");
+
+            // If chapter 0 is already an image-only cover page, prepend the book title above the cover image
+            if (chapters.length() > 0) {
+                JSONObject ch0 = chapters.optJSONObject(0);
+                if (ch0 != null && "Обложка".equals(ch0.optString("title"))) {
+                    String h0 = ch0.optString("html", "");
+                    if (!h0.toLowerCase().contains("<h1") && !h0.toLowerCase().contains("<h2")) {
+                        ch0.put("html", "<h2>" + escapeHtml(title) + "</h2><br>" + h0);
+                    }
+                    return;
+                }
+            }
+
+            // Build a dedicated Cover / Title chapter at index 0
+            StringBuilder coverHtml = new StringBuilder();
+            coverHtml.append("<h2>").append(escapeHtml(title)).append("</h2><br>");
+            byte[] coverBytes = extractCoverBytes(file, displayName);
+            if (coverBytes != null && coverBytes.length > 100) {
+                String b64 = Base64.encodeToString(coverBytes, Base64.NO_WRAP);
+                coverHtml.append("<p><img src=\"data:image/jpeg;base64,").append(b64).append("\" /></p>");
+            }
+            JSONObject coverCh = new JSONObject();
+            coverCh.put("title", "Обложка");
+            coverCh.put("html", coverHtml.toString());
+
+            JSONArray updated = new JSONArray();
+            updated.put(coverCh);
+            for (int i = 0; i < chapters.length(); i++) {
+                updated.put(chapters.get(i));
+            }
+            book.put("chapters", updated);
+        } catch (Exception ignored) {}
     }
 
     private static byte[] readAll(InputStream is) throws Exception {
