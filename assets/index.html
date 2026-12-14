@@ -8,49 +8,54 @@
   * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
   html, body {
     height: 100%; overflow: hidden;
-    background: #0e1117; color: #f3f6fc;
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: #0b0e14; color: #f3f6fc;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif;
   }
-  .screen { display: none; flex-direction: column; height: 100%; }
+  .screen { display: none; flex-direction: column; height: 100%; position: relative; }
   .screen.active { display: flex; }
 
+  /* Shared modern glass header */
   .bar {
     flex-shrink: 0; display: flex; align-items: center; justify-content: space-between;
     gap: 10px; padding: 12px 20px;
-    background: rgba(16, 20, 29, 0.96);
+    background: rgba(14, 18, 28, 0.94);
     border-bottom: 1px solid rgba(255,255,255,0.08);
+    z-index: 25;
   }
   .bar-group { display: flex; align-items: center; gap: 8px; min-width: 0; }
   .title { font-size: 18px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 42vw; }
   .btn {
-    background: rgba(255,255,255,0.09); color: #f3f6fc;
+    background: rgba(255,255,255,0.08); color: #f3f6fc;
     border: 1px solid rgba(255,255,255,0.1); border-radius: 12px;
-    padding: 9px 15px; font-size: 14px; font-weight: 600; cursor: pointer;
-    white-space: nowrap;
+    padding: 9px 14px; font-size: 14px; font-weight: 600; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
   }
+  .btn svg { width: 17px; height: 17px; fill: currentColor; }
   .btn.primary { background: linear-gradient(135deg, #38bdf8, #818cf8); color: #090c14; border: none; }
-  .btn.on { background: rgba(56,189,248,0.25); border-color: #38bdf8; color: #e0f2fe; }
-  .btn:active { transform: scale(0.97); }
+  .btn.on { background: rgba(56,189,248,0.24); border-color: #38bdf8; color: #e0f2fe; }
+  .btn:active { transform: scale(0.96); }
 
-  /* Library */
-  .filters { display: flex; gap: 8px; padding: 14px 20px 6px; flex-shrink: 0; }
+  /* 1. LIBRARY */
+  .filters { display: flex; gap: 8px; padding: 14px 20px 6px; flex-shrink: 0; overflow-x: auto; }
   .pill {
     background: rgba(255,255,255,0.06); color: rgba(255,255,255,0.7);
     border: 1px solid rgba(255,255,255,0.08); border-radius: 999px;
-    padding: 7px 16px; font-size: 13px; font-weight: 600; cursor: pointer;
+    padding: 8px 16px; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap;
   }
   .pill.active { background: #f3f6fc; color: #0e1117; }
   .lib-body { flex: 1; overflow-y: auto; padding: 14px 20px 28px; }
   .lib-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 14px; }
   .doc-card {
-    background: rgba(255,255,255,0.045); border: 1px solid rgba(255,255,255,0.08);
-    border-radius: 16px; padding: 16px; display: flex; align-items: center; gap: 14px;
-    cursor: pointer; position: relative;
+    background: linear-gradient(145deg, rgba(255,255,255,0.06), rgba(255,255,255,0.025));
+    border: 1px solid rgba(255,255,255,0.09);
+    border-radius: 18px; padding: 16px; display: flex; align-items: center; gap: 14px;
+    cursor: pointer; box-shadow: 0 8px 24px rgba(0,0,0,0.28);
   }
   .doc-ico {
-    width: 48px; height: 56px; border-radius: 10px; flex-shrink: 0;
+    width: 48px; height: 60px; border-radius: 6px 10px 10px 6px; flex-shrink: 0;
     display: flex; align-items: center; justify-content: center;
     font-size: 12px; font-weight: 800; letter-spacing: .04em;
+    box-shadow: inset 4px 0 0 rgba(0,0,0,0.22), 0 4px 12px rgba(0,0,0,0.35);
   }
   .doc-ico.book { background: linear-gradient(135deg, #6366f1, #8b5cf6); color: #fff; }
   .doc-ico.pdf  { background: linear-gradient(135deg, #ef4444, #f97316); color: #fff; }
@@ -58,31 +63,104 @@
   .doc-info { min-width: 0; flex: 1; }
   .doc-name { font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .doc-meta { font-size: 12px; color: rgba(255,255,255,0.45); margin-top: 4px; }
-  .doc-del {
-    background: transparent; border: none; color: rgba(255,255,255,0.35);
-    font-size: 18px; padding: 6px 8px; cursor: pointer;
-  }
+  .doc-del { background: transparent; border: none; color: rgba(255,255,255,0.35); font-size: 18px; padding: 6px 8px; cursor: pointer; }
   .empty { text-align: center; padding: 80px 20px; color: rgba(255,255,255,0.5); font-size: 16px; line-height: 1.6; }
 
-  /* Book reader */
-  .book-scroll { flex: 1; overflow-y: auto; padding: 28px 24px 64px; }
-  .book-content {
-    max-width: 780px; margin: 0 auto;
+  /* 2. 3D BOOK READER */
+  #viewBook { background: #141210; }
+  .book-stage {
+    flex: 1; position: relative; overflow: hidden;
+    display: flex; align-items: center; justify-content: center;
+    padding: 16px 22px;
+    perspective: 2200px;
+  }
+  .book-shell {
+    position: relative; width: 100%; max-width: 820px; height: 100%;
+    border-radius: 10px 16px 16px 10px;
+    box-shadow:
+      -8px 0 18px rgba(0,0,0,0.35),
+      0 20px 55px rgba(0,0,0,0.55),
+      inset 14px 0 24px -14px rgba(0,0,0,0.28);
+    overflow: hidden;
+    transition: background .25s ease, color .25s ease;
+  }
+  .book-shell.theme-paper { background: linear-gradient(90deg, #ece2cd 0%, #f7f1e3 4%, #faf6ec 96%, #e7decb 100%); color: #2b2318; }
+  .book-shell.theme-white { background: linear-gradient(90deg, #eaecef 0%, #ffffff 4%, #ffffff 96%, #e5e8ec 100%); color: #181c24; }
+  .book-shell.theme-dark  { background: linear-gradient(90deg, #12161f 0%, #171c26 4%, #171c26 96%, #10141c 100%); color: #dde4ef; }
+  .book-shell.theme-oled  { background: #050608; color: #cfd8e6; box-shadow: 0 0 0 1px rgba(255,255,255,0.08); }
+
+  /* Paginated viewport inside book */
+  .book-viewport {
+    position: absolute; inset: 34px 44px 44px 48px;
+    overflow: hidden;
+  }
+  .book-columns {
+    height: 100%;
+    column-gap: 64px;
+    column-fill: auto;
     font-family: Georgia, "Times New Roman", serif;
     font-size: 20px; line-height: 1.7;
+    transition: transform .01s linear;
   }
-  .book-content p { margin-bottom: 1em; text-align: justify; }
-  .book-content h1, .book-content h2, .book-content h3 { margin: 1.2em 0 0.6em; line-height: 1.3; }
-  .book-content img { max-width: 100%; height: auto; border-radius: 8px; margin: 12px 0; }
-  .theme-dark  { background: #0d1016; color: #e2e8f0; }
-  .theme-sepia { background: #f4ecd8; color: #3b2f1e; }
-  .theme-light { background: #ffffff; color: #1a202c; }
+  .book-columns.sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  .book-columns p { margin-bottom: 0.9em; text-align: justify; }
+  .book-columns h1, .book-columns h2, .book-columns h3 { margin: 0.6em 0 0.5em; line-height: 1.3; break-after: avoid; }
+  .book-columns img { max-width: 100%; max-height: 75%; height: auto; border-radius: 8px; display: block; margin: 10px auto; }
+
+  /* 3D Page Flip Sheet Overlay */
+  .flip-sheet {
+    position: absolute; inset: 0; pointer-events: none; z-index: 15;
+    transform-style: preserve-3d;
+    display: none;
+  }
+  .flip-sheet.anim-next {
+    display: block; transform-origin: left center;
+    animation: flipNext 0.42s cubic-bezier(0.25, 0.85, 0.35, 1) forwards;
+  }
+  .flip-sheet.anim-prev {
+    display: block; transform-origin: left center;
+    animation: flipPrev 0.42s cubic-bezier(0.25, 0.85, 0.35, 1) forwards;
+  }
+  .flip-sheet::before {
+    content: ""; position: absolute; inset: 0;
+    background: linear-gradient(90deg, rgba(0,0,0,0.22) 0%, rgba(255,255,255,0.18) 18%, rgba(0,0,0,0.06) 75%, rgba(0,0,0,0.28) 100%);
+  }
+  @keyframes flipNext {
+    0%   { transform: rotateY(0deg); opacity: 0.96; box-shadow: -12px 0 32px rgba(0,0,0,0.35); }
+    45%  { transform: rotateY(-78deg); opacity: 0.92; box-shadow: -28px 0 50px rgba(0,0,0,0.5); }
+    100% { transform: rotateY(-168deg); opacity: 0; }
+  }
+  @keyframes flipPrev {
+    0%   { transform: rotateY(-168deg); opacity: 0.15; }
+    50%  { transform: rotateY(-75deg); opacity: 0.9; box-shadow: -28px 0 50px rgba(0,0,0,0.45); }
+    100% { transform: rotateY(0deg); opacity: 0; }
+  }
+
+  /* Page footer inside book */
+  .book-foot {
+    position: absolute; left: 48px; right: 44px; bottom: 14px;
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 12px; opacity: 0.55; pointer-events: none;
+  }
+
+  /* Floating Reader HUD (toggled on center tap) */
+  .hud-top, .hud-bot {
+    position: absolute; left: 0; right: 0; z-index: 30;
+    background: rgba(14, 18, 28, 0.92);
+    transition: transform .22s ease, opacity .22s ease;
+  }
+  .hud-top { top: 0; border-bottom: 1px solid rgba(255,255,255,0.09); }
+  .hud-bot {
+    bottom: 0; border-top: 1px solid rgba(255,255,255,0.09);
+    padding: 12px 24px 16px; display: flex; align-items: center; justify-content: space-between; gap: 14px;
+  }
+  .hud-hidden .hud-top { transform: translateY(-100%); opacity: 0; pointer-events: none; }
+  .hud-hidden .hud-bot { transform: translateY(100%); opacity: 0; pointer-events: none; }
+  .prog-track { flex: 1; height: 6px; border-radius: 999px; background: rgba(255,255,255,0.14); overflow: hidden; }
+  .prog-fill { height: 100%; background: linear-gradient(90deg, #38bdf8, #818cf8); width: 0%; transition: width .2s; }
 
   /* TOC drawer */
-  .drawer-bg {
-    position: fixed; inset: 0; background: rgba(0,0,0,0.6);
-    display: none; z-index: 40;
-  }
+  .drawer-bg { position: fixed; inset: 0; background: rgba(0,0,0,0.6); display: none; z-index: 45; }
   .drawer-bg.open { display: flex; }
   .drawer {
     width: 340px; max-width: 85vw; height: 100%; background: #141925;
@@ -97,35 +175,25 @@
   }
   .toc-item.active { background: rgba(56,189,248,0.2); color: #7dd3fc; font-weight: 600; }
 
-  /* PDF / Image Editor */
+  /* 3. PDF / IMAGE ANNOTATOR */
   .toolbar {
     flex-shrink: 0; display: flex; align-items: center; gap: 6px;
     padding: 8px 14px; overflow-x: auto;
     background: #141925; border-bottom: 1px solid rgba(255,255,255,0.08);
   }
-  .swatch {
-    width: 26px; height: 26px; border-radius: 50%; flex-shrink: 0;
-    border: 2px solid rgba(255,255,255,0.25); cursor: pointer;
-  }
+  .swatch { width: 26px; height: 26px; border-radius: 50%; flex-shrink: 0; border: 2px solid rgba(255,255,255,0.25); cursor: pointer; }
   .swatch.active { border-color: #38bdf8; transform: scale(1.16); }
   .canvas-stage {
     flex: 1; overflow: auto; background: #1a1f2b;
-    display: flex; align-items: flex-start; justify-content: center;
-    padding: 18px;
+    display: flex; align-items: flex-start; justify-content: center; padding: 18px;
   }
-  .page-wrap {
-    position: relative; box-shadow: 0 12px 40px rgba(0,0,0,0.55);
-    background: #fff; transform-origin: top center;
-  }
+  .page-wrap { position: relative; box-shadow: 0 12px 40px rgba(0,0,0,0.55); background: #fff; }
   .page-wrap img { display: block; width: 100%; height: 100%; pointer-events: none; user-select: none; }
-  .page-wrap canvas {
-    position: absolute; inset: 0; width: 100%; height: 100%;
-    touch-action: none;
-  }
+  .page-wrap canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
   .page-wrap.pan-mode canvas { touch-action: auto; pointer-events: none; }
 
   #toast {
-    position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%);
+    position: fixed; bottom: 26px; left: 50%; transform: translateX(-50%);
     background: rgba(15,23,42,0.95); border: 1px solid rgba(56,189,248,0.45);
     color: #fff; padding: 10px 22px; border-radius: 999px; font-size: 14px;
     opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 90;
@@ -147,29 +215,43 @@
     <button class="pill" onclick="setFilter('pdf', this)">PDF</button>
     <button class="pill" onclick="setFilter('image', this)">Фото</button>
   </div>
-  <div class="lib-body">
-    <div id="libGrid" class="lib-grid"></div>
-  </div>
+  <div class="lib-body"><div id="libGrid" class="lib-grid"></div></div>
 </div>
 
-<!-- 2. BOOK READER -->
+<!-- 2. 3D BOOK READER -->
 <div id="viewBook" class="screen">
-  <div class="bar">
+  <div class="bar hud-top">
     <div class="bar-group">
       <button class="btn" onclick="goLibrary()">← Библиотека</button>
       <div class="title" id="bookTitle"></div>
     </div>
     <div class="bar-group">
       <button class="btn" onclick="openToc()">Оглавление</button>
+      <button class="btn" onclick="toggleFontFamily()" id="fontBtn">Serif</button>
       <button class="btn" onclick="changeFont(-2)">A−</button>
       <button class="btn" onclick="changeFont(2)">A+</button>
-      <button class="btn" onclick="cycleTheme()">Тема</button>
-      <button class="btn" onclick="stepChapter(-1)">←</button>
-      <button class="btn" onclick="stepChapter(1)">→</button>
+      <button class="btn" onclick="cycleTheme()" id="themeBtn">Бумага</button>
     </div>
   </div>
-  <div id="bookScroll" class="book-scroll theme-sepia">
-    <div id="bookContent" class="book-content"></div>
+
+  <div class="book-stage" id="bookStage">
+    <div class="book-shell theme-paper" id="bookShell">
+      <div class="book-viewport" id="bookViewport">
+        <div class="book-columns" id="bookColumns"></div>
+      </div>
+      <div class="flip-sheet" id="flipSheet"></div>
+      <div class="book-foot">
+        <span id="footChap"></span>
+        <span id="footPage">1 / 1</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="hud-bot">
+    <button class="btn" onclick="flipPage(-1)">← Назад</button>
+    <div class="prog-track"><div class="prog-fill" id="progFill"></div></div>
+    <span id="hudPageLbl" style="font-size:13px;min-width:74px;text-align:center">1 / 1</span>
+    <button class="btn" onclick="flipPage(1)">Вперёд →</button>
   </div>
 </div>
 
@@ -237,24 +319,21 @@
 
 <script>
   let libFilter = 'all';
-  let curDoc = null;
-  let curBook = null;
-  let curChapter = 0;
-  let bookFontSize = 20;
-  const THEMES = ['theme-sepia', 'theme-dark', 'theme-light'];
+  let curDoc = null, curBook = null, curChapter = 0;
+  let curPage = 0, totalPages = 1, pageStride = 1;
+  let bookFontSize = 20, sansFont = false;
+  const THEMES = [
+    { cls: 'theme-paper', lbl: 'Бумага', bg: '#181410' },
+    { cls: 'theme-white', lbl: 'Белая',  bg: '#1c2028' },
+    { cls: 'theme-dark',  lbl: 'Тёмная', bg: '#0c0f16' },
+    { cls: 'theme-oled',  lbl: 'OLED',   bg: '#000000' }
+  ];
   let themeIdx = 0;
 
-  // Canvas / PDF editor state
-  let pdfPage = 0, pdfCount = 1;
-  let zoom = 1.0;
-  let baseW = 800, baseH = 1100;
-  let tool = 'pan';
-  let color = '#ef4444';
+  let pdfPage = 0, pdfCount = 1, zoom = 1.0, baseW = 800, baseH = 1100;
+  let tool = 'pan', color = '#ef4444';
   const SIZES = [{ l: 'S', v: 3 }, { l: 'M', v: 6 }, { l: 'L', v: 12 }];
-  let sizeIdx = 1;
-  let undoStack = [];
-  let drawing = false;
-  let lastPt = null;
+  let sizeIdx = 1, undoStack = [], drawing = false, lastPt = null;
 
   const canvas = document.getElementById('drawCanvas');
   const ctx = canvas.getContext('2d');
@@ -266,17 +345,14 @@
     clearTimeout(window._tt);
     window._tt = setTimeout(() => t.classList.remove('show'), 2500);
   }
-
   function showScreen(id) {
     document.querySelectorAll('.screen').forEach(s => s.classList.toggle('active', s.id === id));
   }
-
   function goLibrary() {
     if (curDoc && (curDoc.kind === 'pdf' || curDoc.kind === 'image')) saveCurrentOverlay();
     showScreen('viewLib');
     refreshLibrary();
   }
-
   function pickFile() { if (window.Android) window.Android.pickFile(); }
   window.onFileImported = (fileName) => { refreshLibrary(); openFile(fileName); };
   window.onExportDone = () => { toast('Сохранено!'); };
@@ -330,9 +406,11 @@
         curBook = res.book;
         document.getElementById('bookTitle').textContent = curBook.title || res.name;
         curChapter = parseInt(localStorage.getItem('ch_' + res.docId) || '0', 10) || 0;
-        if (curChapter >= curBook.chapters.length) curChapter = 0;
-        renderChapter();
+        curPage = parseInt(localStorage.getItem('pg_' + res.docId) || '0', 10) || 0;
+        if (curChapter >= curBook.chapters.length) { curChapter = 0; curPage = 0; }
+        document.getElementById('viewBook').classList.remove('hud-hidden');
         showScreen('viewBook');
+        renderChapter(curPage);
       } else if (res.kind === 'pdf') {
         pdfCount = res.pageCount || 1;
         pdfPage = parseInt(localStorage.getItem('pdf_' + res.docId) || '0', 10) || 0;
@@ -352,28 +430,123 @@
     }, 30);
   }
 
-  // --- Book Reader ---
-  function renderChapter() {
+  // --- 3D Paginated Book Reader ---
+  function layoutBookPages(targetPage) {
+    const vp = document.getElementById('bookViewport');
+    const cols = document.getElementById('bookColumns');
+    const w = Math.max(200, vp.clientWidth);
+    const gap = 64;
+    cols.style.columnWidth = w + 'px';
+    cols.style.columnGap = gap + 'px';
+    pageStride = w + gap;
+    totalPages = Math.max(1, Math.round((cols.scrollWidth + gap) / pageStride));
+    if (targetPage === 'last') curPage = totalPages - 1;
+    else curPage = Math.max(0, Math.min(totalPages - 1, targetPage || 0));
+    applyPageOffset();
+  }
+
+  function applyPageOffset() {
+    const cols = document.getElementById('bookColumns');
+    cols.style.transform = 'translateX(' + (-curPage * pageStride) + 'px)';
+    const lbl = (curPage + 1) + ' / ' + totalPages;
+    document.getElementById('footPage').textContent = lbl;
+    document.getElementById('hudPageLbl').textContent = lbl;
+    const pct = totalPages > 1 ? Math.round((curPage / (totalPages - 1)) * 100) : 100;
+    document.getElementById('progFill').style.width = pct + '%';
+    if (curDoc) {
+      localStorage.setItem('ch_' + curDoc.docId, String(curChapter));
+      localStorage.setItem('pg_' + curDoc.docId, String(curPage));
+    }
+  }
+
+  function renderChapter(targetPage) {
     if (!curBook || !curBook.chapters.length) return;
-    localStorage.setItem('ch_' + curDoc.docId, String(curChapter));
     const ch = curBook.chapters[curChapter];
-    document.getElementById('bookContent').innerHTML = ch.html || '';
-    document.getElementById('bookScroll').scrollTop = 0;
+    document.getElementById('bookColumns').innerHTML = ch.html || '';
+    document.getElementById('footChap').textContent = ch.title || ('Глава ' + (curChapter + 1));
+    setTimeout(() => layoutBookPages(targetPage), 30);
   }
-  function stepChapter(d) {
+
+  function trigger3dFlip(dir) {
+    const sh = document.getElementById('flipSheet');
+    const shellBg = getComputedStyle(document.getElementById('bookShell')).backgroundColor;
+    sh.style.background = shellBg;
+    sh.classList.remove('anim-next', 'anim-prev');
+    void sh.offsetWidth;
+    sh.classList.add(dir > 0 ? 'anim-next' : 'anim-prev');
+  }
+
+  function flipPage(dir) {
     if (!curBook) return;
-    const n = curChapter + d;
-    if (n >= 0 && n < curBook.chapters.length) { curChapter = n; renderChapter(); }
+    if (dir > 0) {
+      if (curPage + 1 < totalPages) {
+        trigger3dFlip(1);
+        curPage++;
+        applyPageOffset();
+      } else if (curChapter + 1 < curBook.chapters.length) {
+        trigger3dFlip(1);
+        curChapter++;
+        renderChapter(0);
+      }
+    } else {
+      if (curPage > 0) {
+        trigger3dFlip(-1);
+        curPage--;
+        applyPageOffset();
+      } else if (curChapter > 0) {
+        trigger3dFlip(-1);
+        curChapter--;
+        renderChapter('last');
+      }
+    }
   }
+
+  // Tap left/center/right & swipe left/right on the 3D book
+  let swipeX = 0, swipeY = 0;
+  const bookStage = document.getElementById('bookStage');
+  bookStage.addEventListener('touchstart', (e) => {
+    if (e.touches.length === 1) { swipeX = e.touches[0].clientX; swipeY = e.touches[0].clientY; }
+  }, { passive: true });
+  bookStage.addEventListener('touchend', (e) => {
+    if (!e.changedTouches.length) return;
+    const dx = e.changedTouches[0].clientX - swipeX;
+    const dy = e.changedTouches[0].clientY - swipeY;
+    if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy)) {
+      flipPage(dx < 0 ? 1 : -1);
+      return;
+    }
+    if (Math.abs(dx) < 16 && Math.abs(dy) < 16) {
+      const w = window.innerWidth;
+      const x = e.changedTouches[0].clientX;
+      if (x < w * 0.28) flipPage(-1);
+      else if (x > w * 0.72) flipPage(1);
+      else document.getElementById('viewBook').classList.toggle('hud-hidden');
+    }
+  });
+  window.addEventListener('resize', () => {
+    if (document.getElementById('viewBook').classList.contains('active')) layoutBookPages(curPage);
+    if (document.getElementById('viewCanvas').classList.contains('active')) applyZoom();
+  });
+
   function changeFont(d) {
     bookFontSize = Math.max(14, Math.min(34, bookFontSize + d));
-    document.getElementById('bookContent').style.fontSize = bookFontSize + 'px';
+    document.getElementById('bookColumns').style.fontSize = bookFontSize + 'px';
+    setTimeout(() => layoutBookPages(curPage), 30);
+  }
+  function toggleFontFamily() {
+    sansFont = !sansFont;
+    document.getElementById('bookColumns').classList.toggle('sans', sansFont);
+    document.getElementById('fontBtn').textContent = sansFont ? 'Sans' : 'Serif';
+    setTimeout(() => layoutBookPages(curPage), 30);
   }
   function cycleTheme() {
     themeIdx = (themeIdx + 1) % THEMES.length;
-    const sc = document.getElementById('bookScroll');
-    THEMES.forEach(t => sc.classList.remove(t));
-    sc.classList.add(THEMES[themeIdx]);
+    const t = THEMES[themeIdx];
+    const sh = document.getElementById('bookShell');
+    THEMES.forEach(x => sh.classList.remove(x.cls));
+    sh.classList.add(t.cls);
+    document.getElementById('viewBook').style.background = t.bg;
+    document.getElementById('themeBtn').textContent = t.lbl;
   }
   function openToc() {
     const list = document.getElementById('tocList');
@@ -382,7 +555,7 @@
       const b = document.createElement('button');
       b.className = 'toc-item' + (idx === curChapter ? ' active' : '');
       b.textContent = (idx + 1) + '. ' + (ch.title || ('Глава ' + (idx + 1)));
-      b.onclick = () => { curChapter = idx; renderChapter(); closeToc(); };
+      b.onclick = () => { curChapter = idx; renderChapter(0); closeToc(); };
       list.appendChild(b);
     });
     document.getElementById('tocBg').classList.add('open');
@@ -397,7 +570,6 @@
     if (!res.ok) { toast('Ошибка рендера страницы'); return; }
     setupCanvasImage(res.width, res.height, res.dataUrl, res.overlayUrl || '');
   }
-
   function stepPdf(d) {
     const n = pdfPage + d;
     if (n < 0 || n >= pdfCount) return;
@@ -405,7 +577,6 @@
     pdfPage = n;
     loadPdfPage();
   }
-
   function setupCanvasImage(w, h, dataUrl, overlayUrl) {
     baseW = w; baseH = h;
     canvas.width = w; canvas.height = h;
@@ -419,7 +590,6 @@
       im.src = overlayUrl;
     }
   }
-
   function applyZoom() {
     const stage = document.getElementById('canvasStage');
     const maxW = Math.max(300, stage.clientWidth - 36);
@@ -430,7 +600,6 @@
     wrap.style.height = Math.round(fitH) + 'px';
   }
   function changeZoom(d) { zoom = Math.max(0.5, Math.min(3.0, zoom + d)); applyZoom(); }
-
   function setTool(t) {
     tool = t;
     ['pan','pen','hl','text','check','cross','circle','eraser'].forEach(k => {
@@ -448,7 +617,6 @@
     sizeIdx = (sizeIdx + 1) % SIZES.length;
     document.getElementById('szBtn').textContent = 'Толщина: ' + SIZES[sizeIdx].l;
   }
-
   function pushUndo() {
     if (undoStack.length >= 20) undoStack.shift();
     undoStack.push(canvas.toDataURL('image/png'));
@@ -469,13 +637,11 @@
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     saveCurrentOverlay();
   }
-
   function overlayKey() { return curDoc && curDoc.kind === 'pdf' ? ('p' + pdfPage) : 'img'; }
   function saveCurrentOverlay() {
     if (!curDoc || !window.Android) return;
     window.Android.saveOverlay(overlayKey(), canvas.toDataURL('image/png'));
   }
-
   function canvasPt(e) {
     const r = canvas.getBoundingClientRect();
     const cx = e.touches ? e.touches[0].clientX : e.clientX;
@@ -485,7 +651,6 @@
       y: (cy - r.top) * (canvas.height / Math.max(1, r.height))
     };
   }
-
   function onDown(e) {
     if (tool === 'pan') return;
     e.preventDefault();
@@ -534,7 +699,6 @@
     drawing = true;
     lastPt = pt;
   }
-
   function onMove(e) {
     if (!drawing || tool === 'pan') return;
     e.preventDefault();
@@ -563,14 +727,12 @@
     ctx.restore();
     lastPt = pt;
   }
-
   function onUp() {
     if (!drawing) return;
     drawing = false;
     lastPt = null;
     saveCurrentOverlay();
   }
-
   canvas.addEventListener('pointerdown', onDown);
   canvas.addEventListener('pointermove', onMove);
   window.addEventListener('pointerup', onUp);
