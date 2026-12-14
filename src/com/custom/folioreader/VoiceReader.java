@@ -365,8 +365,28 @@ public class VoiceReader {
                 }
             }
 
-            // If sentence fits within maxLen, emit as ONE intact sentence!
+            // Pack consecutive sentences in the same paragraph up to maxLen (no awkward pauses between short sentences!)
             if (sentEnd - i <= maxLen) {
+                while (sentEnd < n && text.charAt(sentEnd - 1) != '\n') {
+                    int peek = sentEnd;
+                    while (peek < n && Character.isWhitespace(text.charAt(peek)) && text.charAt(peek) != '\n') peek++;
+                    if (peek >= n || text.charAt(peek) == '\n') break;
+                    int nextEnd = peek;
+                    while (nextEnd < n) {
+                        char c = text.charAt(nextEnd);
+                        nextEnd++;
+                        if (c == '.' || c == '!' || c == '?' || c == '…' || c == '\n') {
+                            while (nextEnd < n) {
+                                char nx = text.charAt(nextEnd);
+                                if (nx == '.' || nx == '!' || nx == '?' || nx == '»' || nx == '"' || nx == ')' || nx == '”') nextEnd++;
+                                else break;
+                            }
+                            break;
+                        }
+                    }
+                    if (nextEnd - i <= maxLen) sentEnd = nextEnd;
+                    else break;
+                }
                 res.add(new int[]{i, sentEnd});
                 i = sentEnd;
             } else {

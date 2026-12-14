@@ -707,10 +707,10 @@ public class MainActivity extends Activity {
         sheet.getContent().addView(transResult, trLp);
 
         sheet.addSegmented(
-                new String[]{tr("Слово", "Word"), tr("Предложение", "Sentence"), tr("Абзац", "Paragraph")},
+                new String[]{tr("Слово", "Word"), tr("Абзац", "Paragraph")},
                 0,
                 idx -> {
-                    activeText[0] = (idx == 0) ? word : (idx == 1 ? sentence : paragraph);
+                    activeText[0] = (idx == 0) ? word : paragraph;
                     preview.setText(activeText[0]);
                     transResult.setVisibility(View.GONE);
                 });
