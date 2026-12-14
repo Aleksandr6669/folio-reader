@@ -441,26 +441,35 @@ public class AnnotateView extends View {
 
         drawCurrentComposite(canvas);
 
-        // Draw selection frame + interactive Move (✥), Edit (✏️), Delete (✕) handles
+        // Draw selection frame + larger crisp Move (✥), Edit (✎), Delete (✕) handles
         if (editMode && selectedItem != null) {
             computeItemViewBounds(selectedItem, selViewRect);
-            canvas.drawRoundRect(selViewRect, 10f, 10f, selBoxPaint);
+            canvas.drawRoundRect(selViewRect, 12f, 12f, selBoxPaint);
 
-            float hr = 22f;
+            float hr = 30f;
+            handleTxtPaint.setTextSize(32f);
+            Paint ring = new Paint(Paint.ANTI_ALIAS_FLAG);
+            ring.setStyle(Paint.Style.STROKE);
+            ring.setColor(Color.WHITE);
+            ring.setStrokeWidth(3f);
+
             // Top-left: Delete (✕)
             handleBgPaint.setColor(Color.parseColor("#FF453A"));
             canvas.drawCircle(selViewRect.left, selViewRect.top, hr, handleBgPaint);
-            canvas.drawText("✕", selViewRect.left, selViewRect.top + 9f, handleTxtPaint);
+            canvas.drawCircle(selViewRect.left, selViewRect.top, hr, ring);
+            canvas.drawText("✕", selViewRect.left, selViewRect.top + 11f, handleTxtPaint);
 
-            // Top-right: Edit (✏️)
+            // Top-right: Edit (✎)
             handleBgPaint.setColor(Color.parseColor("#0A84FF"));
             canvas.drawCircle(selViewRect.right, selViewRect.top, hr, handleBgPaint);
-            canvas.drawText("✎", selViewRect.right, selViewRect.top + 9f, handleTxtPaint);
+            canvas.drawCircle(selViewRect.right, selViewRect.top, hr, ring);
+            canvas.drawText("✎", selViewRect.right, selViewRect.top + 11f, handleTxtPaint);
 
             // Bottom-right: Move (✥)
             handleBgPaint.setColor(Color.parseColor("#16A34A"));
             canvas.drawCircle(selViewRect.right, selViewRect.bottom, hr, handleBgPaint);
-            canvas.drawText("✥", selViewRect.right, selViewRect.bottom + 9f, handleTxtPaint);
+            canvas.drawCircle(selViewRect.right, selViewRect.bottom, hr, ring);
+            canvas.drawText("✥", selViewRect.right, selViewRect.bottom + 11f, handleTxtPaint);
         }
 
         if (editMode && draggingShape) {
@@ -611,20 +620,20 @@ public class AnnotateView extends View {
         float bx = toBmpX(vx), by = toBmpY(vy);
 
         if (masked == MotionEvent.ACTION_DOWN) {
-            // 1. Check handles on currently selected item
+            // 1. Check handles on currently selected item (generous 46px hit radius)
             if (selectedItem != null) {
                 computeItemViewBounds(selectedItem, selViewRect);
-                if (hitCircle(vx, vy, selViewRect.left, selViewRect.top, 34f)) {
+                if (hitCircle(vx, vy, selViewRect.left, selViewRect.top, 46f)) {
                     items.remove(selectedItem);
                     selectItem(null, false);
                     notifyModified();
                     return true;
                 }
-                if (hitCircle(vx, vy, selViewRect.right, selViewRect.top, 34f)) {
+                if (hitCircle(vx, vy, selViewRect.right, selViewRect.top, 46f)) {
                     selectItem(selectedItem, true);
                     return true;
                 }
-                if (hitCircle(vx, vy, selViewRect.right, selViewRect.bottom, 38f) || selViewRect.contains(vx, vy)) {
+                if (hitCircle(vx, vy, selViewRect.right, selViewRect.bottom, 48f) || selViewRect.contains(vx, vy)) {
                     draggingItem = true;
                     dragItemOffX = bx - selectedItem.x;
                     dragItemOffY = by - selectedItem.y;
@@ -708,11 +717,10 @@ public class AnnotateView extends View {
                 return true;
             }
             if (currentPath != null) {
-                currentPath.quadTo(lastTouchX, lastTouchY, (bx + lastTouchX) / 2f, (by + lastTouchY) / 2f);
-                lastTouchX = bx; lastTouchY = by;
                 applyPaintForTool();
-                overlayCanvas.drawPath(currentPath, drawPaint);
-                invalidate();
+                overlayCanvas.drawLine(lastTouchX, lastTouchY, bx, by, drawPaint);
+                lastTouchX = bx; lastTouchY = by;
+                postInvalidateOnAnimation();
                 return true;
             }
         } else if (masked == MotionEvent.ACTION_UP || masked == MotionEvent.ACTION_CANCEL) {
@@ -728,16 +736,15 @@ public class AnnotateView extends View {
                 if (tool == TOOL_LINE) overlayCanvas.drawLine(startBmpX, startBmpY, bx, by, drawPaint);
                 else if (tool == TOOL_RECT) overlayCanvas.drawRect(Math.min(startBmpX, bx), Math.min(startBmpY, by), Math.max(startBmpX, bx), Math.max(syOrStart(startBmpY, by), Math.max(startBmpY, by)), drawPaint);
                 notifyModified();
-                invalidate();
+                postInvalidateOnAnimation();
                 return true;
             }
             if (currentPath != null) {
-                currentPath.lineTo(bx, by);
                 applyPaintForTool();
-                overlayCanvas.drawPath(currentPath, drawPaint);
+                overlayCanvas.drawLine(lastTouchX, lastTouchY, bx, by, drawPaint);
                 currentPath = null;
                 notifyModified();
-                invalidate();
+                postInvalidateOnAnimation();
                 return true;
             }
         }

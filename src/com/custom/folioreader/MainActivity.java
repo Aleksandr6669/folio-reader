@@ -200,7 +200,9 @@ public class MainActivity extends Activity {
     private void buildLibraryView() {
         libraryView = new LinearLayout(this);
         libraryView.setOrientation(LinearLayout.VERTICAL);
-        libraryView.setBackgroundColor(Color.parseColor("#111216"));
+        libraryView.setBackground(new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{Color.parseColor("#0B0D14"), Color.parseColor("#141926")}));
 
         // Header
         LinearLayout header = new LinearLayout(this);
@@ -700,7 +702,7 @@ public class MainActivity extends Activity {
         canvasView.setBackgroundColor(Color.parseColor("#111216"));
 
         annotateView = new AnnotateView(this);
-        annotateView.setOnModifiedListener(this::saveCurrentOverlay);
+        annotateView.setOnModifiedListener(this::scheduleSaveOverlay);
         annotateView.setPageListener(new AnnotateView.PageListener() {
             @Override
             public void onToggleHud() {
@@ -1432,14 +1434,31 @@ public class MainActivity extends Activity {
         }).start();
     }
 
+    private final android.os.Handler saveHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable pendingSaveRunnable = this::saveCurrentOverlay;
+
+    private void scheduleSaveOverlay() {
+        saveHandler.removeCallbacks(pendingSaveRunnable);
+        saveHandler.postDelayed(pendingSaveRunnable, 650);
+    }
+
     private void saveCurrentOverlay() {
-        if (currentDocId == null || annotateView == null || annotateView.getOverlayBitmap() == null) return;
-        String key = "pdf".equals(currentKind) ? ("p" + pdfPageIdx)
+        saveHandler.removeCallbacks(pendingSaveRunnable);
+        if (currentDocId == null || annotateView == null) return;
+        final Bitmap bmp = annotateView.getOverlayBitmap();
+        if (bmp == null) return;
+        final Bitmap copy = bmp.copy(Bitmap.Config.ARGB_8888, false);
+        final String key = "pdf".equals(currentKind) ? ("p" + pdfPageIdx)
                 : ("book".equals(currentKind) ? ("ch" + currentChapterIdx + "_p" + bookPageView.getCurrentPage()) : "img");
-        File ov = new File(overlayDir(), currentDocId + "_" + key + ".png");
-        try (FileOutputStream fos = new FileOutputStream(ov)) {
-            annotateView.getOverlayBitmap().compress(Bitmap.CompressFormat.PNG, 95, fos);
-        } catch (Exception ignored) {}
+        final File ov = new File(overlayDir(), currentDocId + "_" + key + ".png");
+        new Thread(() -> {
+            try (FileOutputStream fos = new FileOutputStream(ov)) {
+                copy.compress(Bitmap.CompressFormat.PNG, 90, fos);
+            } catch (Exception ignored) {
+            } finally {
+                copy.recycle();
+            }
+        }).start();
     }
 
     private void exportCurrentDoc() {

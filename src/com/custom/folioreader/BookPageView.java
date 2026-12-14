@@ -30,6 +30,7 @@ public class BookPageView extends View {
     }
 
     private final List<CharSequence> pages = new ArrayList<>();
+    private final List<StaticLayout> pageLayouts = new ArrayList<>();
     private CharSequence fullText = "";
     private int currentPage = 0;
     private float fontSizeSp = 19f;
@@ -148,6 +149,7 @@ public class BookPageView extends View {
         if (availW <= 100 || availH <= 100) return;
 
         pages.clear();
+        pageLayouts.clear();
         StaticLayout layout = StaticLayout.Builder
                 .obtain(fullText, 0, fullText.length(), textPaint, availW)
                 .setLineSpacing(0f, 1.48f)
@@ -165,10 +167,19 @@ public class BookPageView extends View {
             if (endLine == startLine) endLine = startLine + 1;
             int sOff = layout.getLineStart(startLine);
             int eOff = layout.getLineEnd(endLine - 1);
-            pages.add(fullText.subSequence(sOff, eOff));
+            CharSequence sub = fullText.subSequence(sOff, eOff);
+            pages.add(sub);
+            pageLayouts.add(StaticLayout.Builder
+                    .obtain(sub, 0, sub.length(), textPaint, availW)
+                    .setLineSpacing(0f, 1.48f)
+                    .setIncludePad(true)
+                    .build());
             startLine = endLine;
         }
-        if (pages.isEmpty()) pages.add("");
+        if (pages.isEmpty()) {
+            pages.add("");
+            pageLayouts.add(StaticLayout.Builder.obtain("", 0, 0, textPaint, availW).build());
+        }
         currentPage = Math.max(0, Math.min(pages.size() - 1, currentPage));
         notifyPage();
         invalidate();
@@ -189,16 +200,10 @@ public class BookPageView extends View {
     private void drawPageContent(Canvas canvas, int pageIdx) {
         int w = getWidth(), h = getHeight();
         canvas.drawRect(0, 0, w, h, bgPaint);
-        if (pageIdx < 0 || pageIdx >= pages.size()) return;
-        int availW = Math.max(100, w - padH * 2);
-        StaticLayout sl = StaticLayout.Builder
-                .obtain(pages.get(pageIdx), 0, pages.get(pageIdx).length(), textPaint, availW)
-                .setLineSpacing(0f, 1.48f)
-                .setIncludePad(true)
-                .build();
+        if (pageIdx < 0 || pageIdx >= pageLayouts.size()) return;
         canvas.save();
         canvas.translate(padH, padTop);
-        sl.draw(canvas);
+        pageLayouts.get(pageIdx).draw(canvas);
         canvas.restore();
 
         String foot = (pageIdx + 1) + " из " + pages.size();
