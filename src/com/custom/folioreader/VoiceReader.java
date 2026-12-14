@@ -43,6 +43,7 @@ public class VoiceReader {
     public interface Listener {
         void onStateChanged(boolean playing);
         void onPageFinished();
+        void onHighlightRange(int start, int end);
     }
 
     private final Context ctx;
@@ -64,17 +65,28 @@ public class VoiceReader {
                 ttsReady = true;
                 tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
                     @Override public void onStart(String id) {}
+                    @Override public void onRangeStart(String id, int start, int end, int frame) {
+                        if (("page_" + sessionId).equals(id) && playing) {
+                            mainHandler.post(() -> {
+                                if (listener != null) listener.onHighlightRange(start, end);
+                            });
+                        }
+                    }
                     @Override public void onError(String id) {
                         if (("page_" + sessionId).equals(id)) {
                             mainHandler.post(() -> {
                                 playing = false;
-                                if (listener != null) listener.onStateChanged(false);
+                                if (listener != null) {
+                                    listener.onHighlightRange(-1, -1);
+                                    listener.onStateChanged(false);
+                                }
                             });
                         }
                     }
                     @Override public void onDone(String id) {
                         if (("page_" + sessionId).equals(id)) {
                             mainHandler.post(() -> {
+                                if (listener != null) listener.onHighlightRange(-1, -1);
                                 if (playing && listener != null) listener.onPageFinished();
                             });
                         }
@@ -147,7 +159,10 @@ public class VoiceReader {
             releasePlayerLocked();
         }
         mainHandler.post(() -> {
-            if (listener != null) listener.onStateChanged(false);
+            if (listener != null) {
+                listener.onHighlightRange(-1, -1);
+                listener.onStateChanged(false);
+            }
         });
     }
 
@@ -169,12 +184,7 @@ public class VoiceReader {
                 try { tts.stop(); } catch (Exception ignored) {}
             }
             releasePlayerLocked();
-            if (rawText == null) {
-                playing = false;
-                return;
-            }
-            String clean = rawText.replaceAll("\\s+", " ").trim();
-            if (clean.isEmpty()) {
+            if (rawText == null || rawText.trim().isEmpty()) {
                 playing = false;
                 return;
             }
@@ -183,11 +193,11 @@ public class VoiceReader {
                 if (listener != null) listener.onStateChanged(true);
             });
 
-            String lang = detectLang(clean);
+            String lang = detectLang(rawText);
             if (isOnlineVoice()) {
-                speakOnline(clean, lang, mySession);
+                speakOnline(rawText, lang, mySession);
             } else {
-                speakDevice(clean, lang, mySession);
+                speakDevice(rawText, lang, mySession);
             }
         }
     }
@@ -219,13 +229,17 @@ public class VoiceReader {
         tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "page_" + mySession);
     }
 
-    private void speakOnline(String text, String lang, int mySession) {
-        List<String> chunks = splitChunks(text, 175);
+    private void speakOnline(String rawText, String lang, int mySession) {
+        List<int[]> spans = splitChunkSpans(rawText, 165);
         new Thread(() -> {
             try {
-                for (int i = 0; i < chunks.size(); i++) {
+                for (int i = 0; i < spans.size(); i++) {
                     if (mySession != sessionId || !playing) return;
-                    File mp3 = downloadOnlineTts(chunks.get(i), lang);
+                    final int sIdx = spans.get(i)[0];
+                    final int eIdx = spans.get(i)[1];
+                    String chunk = rawText.substring(sIdx, eIdx).replaceAll("\\s+", " ").trim();
+                    if (chunk.isEmpty()) continue;
+                    File mp3 = downloadOnlineTts(chunk, lang);
                     if (mySession != sessionId || !playing) {
                         if (mp3 != null) mp3.delete();
                         return;
@@ -233,27 +247,58 @@ public class VoiceReader {
                     if (mp3 == null) {
                         synchronized (mediaLock) {
                             if (mySession == sessionId && playing) {
-                                StringBuilder rem = new StringBuilder();
-                                for (int j = i; j < chunks.size(); j++) rem.append(chunks.get(j)).append(" ");
-                                speakDevice(rem.toString().trim(), lang, mySession);
+                                speakDevice(rawText.substring(sIdx), lang, mySession);
                             }
                         }
                         return;
                     }
+                    mainHandler.post(() -> {
+                        if (mySession == sessionId && playing && listener != null) {
+                            listener.onHighlightRange(sIdx, eIdx);
+                        }
+                    });
                     playFileSync(mp3, mySession);
                     mp3.delete();
                 }
                 if (mySession == sessionId && playing) {
                     mainHandler.post(() -> {
+                        if (listener != null) listener.onHighlightRange(-1, -1);
                         if (mySession == sessionId && playing && listener != null) listener.onPageFinished();
                     });
                 }
             } catch (Exception e) {
                 synchronized (mediaLock) {
-                    if (mySession == sessionId && playing) speakDevice(text, lang, mySession);
+                    if (mySession == sessionId && playing) speakDevice(rawText, lang, mySession);
                 }
             }
         }).start();
+    }
+
+    private static List<int[]> splitChunkSpans(String text, int maxLen) {
+        List<int[]> res = new ArrayList<>();
+        int n = text.length();
+        int i = 0;
+        while (i < n) {
+            while (i < n && Character.isWhitespace(text.charAt(i))) i++;
+            if (i >= n) break;
+            int end = Math.min(n, i + maxLen);
+            if (end < n) {
+                int best = -1;
+                for (int j = end; j > i + 25; j--) {
+                    char c = text.charAt(j - 1);
+                    if (c == '.' || c == '!' || c == '?' || c == '…' || c == '\n') { best = j; break; }
+                }
+                if (best < 0) {
+                    for (int j = end; j > i + 10; j--) {
+                        if (Character.isWhitespace(text.charAt(j))) { best = j; break; }
+                    }
+                }
+                if (best > i) end = best;
+            }
+            res.add(new int[]{i, end});
+            i = end;
+        }
+        return res;
     }
 
     private File downloadOnlineTts(String text, String lang) {

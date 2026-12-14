@@ -193,7 +193,15 @@ public class BookPageView extends View {
         if (getWidth() <= 0 || getHeight() <= 0) return null;
         Bitmap bmp = Bitmap.createBitmap(getWidth(), getHeight(), Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(bmp);
-        drawPageContent(c, currentPage);
+        drawPageContent(c, currentPage, true);
+        return bmp;
+    }
+
+    public Bitmap captureCleanPage() {
+        if (getWidth() <= 0 || getHeight() <= 0) return null;
+        Bitmap bmp = Bitmap.createBitmap(getWidth(), getHeight(), Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(bmp);
+        drawPageContent(c, currentPage, false);
         return bmp;
     }
 
@@ -203,19 +211,44 @@ public class BookPageView extends View {
 
     private OverlayProvider overlayProvider;
     private final Paint overlayBmpPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
+    private final Paint speakHiPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final android.graphics.Path speakHiPath = new android.graphics.Path();
+    private int hiStart = -1, hiEnd = -1;
 
     public void setOverlayProvider(OverlayProvider p) { this.overlayProvider = p; }
 
+    public void setHighlightRange(int start, int end) {
+        hiStart = start;
+        hiEnd = end;
+        postInvalidateOnAnimation();
+    }
+
     private void drawPageContent(Canvas canvas, int pageIdx) {
+        drawPageContent(canvas, pageIdx, true);
+    }
+
+    private void drawPageContent(Canvas canvas, int pageIdx, boolean withOverlay) {
         int w = getWidth(), h = getHeight();
         canvas.drawRect(0, 0, w, h, bgPaint);
         if (pageIdx < 0 || pageIdx >= pageLayouts.size()) return;
+        StaticLayout sl = pageLayouts.get(pageIdx);
         canvas.save();
         canvas.translate(padH, padTop);
-        pageLayouts.get(pageIdx).draw(canvas);
+        if (pageIdx == currentPage && hiStart >= 0 && hiEnd > hiStart) {
+            int len = sl.getText().length();
+            int s = Math.max(0, Math.min(len, hiStart));
+            int e = Math.max(s, Math.min(len, hiEnd));
+            if (e > s) {
+                speakHiPath.reset();
+                sl.getSelectionPath(s, e, speakHiPath);
+                speakHiPaint.setColor(Color.argb(68, 56, 189, 248));
+                canvas.drawPath(speakHiPath, speakHiPaint);
+            }
+        }
+        sl.draw(canvas);
         canvas.restore();
 
-        if (overlayProvider != null) {
+        if (withOverlay && overlayProvider != null) {
             Bitmap ov = overlayProvider.getOverlayForPage(pageIdx);
             if (ov != null && !ov.isRecycled()) {
                 canvas.drawBitmap(ov, null, new android.graphics.Rect(0, 0, w, h), overlayBmpPaint);

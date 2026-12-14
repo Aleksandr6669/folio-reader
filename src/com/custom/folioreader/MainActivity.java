@@ -122,7 +122,7 @@ public class MainActivity extends Activity {
             @Override
             public void onStateChanged(boolean playing) {
                 if (bookVoiceBtn != null) {
-                    bookVoiceBtn.setText(playing ? tr("■ Стоп", "■ Stop") : tr("♪ Озвучка", "♪ Voice"));
+                    bookVoiceBtn.setText(playing ? tr("⏸ Пауза", "⏸ Pause") : tr("▶ Озвучка", "▶ Voice"));
                     bookVoiceBtn.setBackground(pillBg(playing ? Color.WHITE : Color.parseColor("#22252C"), 12, Color.argb(40, 255, 255, 255)));
                     bookVoiceBtn.setTextColor(playing ? Color.parseColor("#0E0F12") : Color.WHITE);
                 }
@@ -130,8 +130,6 @@ public class MainActivity extends Activity {
                     String title = bookTitleTxt != null ? bookTitleTxt.getText().toString() : "Folio Reader";
                     String sub = bookPageLbl != null ? bookPageLbl.getText().toString() : "";
                     VoiceService.updateNotification(MainActivity.this, title, sub, true);
-                } else {
-                    VoiceService.stopService(MainActivity.this);
                 }
             }
             @Override
@@ -141,7 +139,12 @@ public class MainActivity extends Activity {
                     bookPageView.postDelayed(() -> voiceReader.speak(bookPageView.getCurrentPageText()), 420);
                 } else {
                     voiceReader.stop();
+                    VoiceService.stopService(MainActivity.this);
                 }
+            }
+            @Override
+            public void onHighlightRange(int start, int end) {
+                if (bookPageView != null) bookPageView.setHighlightRange(start, end);
             }
         });
         VoiceService.setCallback(new VoiceService.ControlCallback() {
@@ -155,8 +158,14 @@ public class MainActivity extends Activity {
             }
             @Override public void onNotifToggle() {
                 runOnUiThread(() -> {
-                    if (voiceReader.isPlaying()) voiceReader.stop();
-                    else if (bookPageView != null) voiceReader.speak(bookPageView.getCurrentPageText());
+                    if (voiceReader.isPlaying()) {
+                        voiceReader.stop();
+                        String title = bookTitleTxt != null ? bookTitleTxt.getText().toString() : "Folio Reader";
+                        String sub = bookPageLbl != null ? bookPageLbl.getText().toString() : "";
+                        VoiceService.updateNotification(MainActivity.this, title, sub, false);
+                    } else if (bookPageView != null) {
+                        voiceReader.speak(bookPageView.getCurrentPageText());
+                    }
                 });
             }
             @Override public void onNotifNext() {
@@ -168,7 +177,10 @@ public class MainActivity extends Activity {
                 });
             }
             @Override public void onNotifStop() {
-                runOnUiThread(() -> voiceReader.stop());
+                runOnUiThread(() -> {
+                    voiceReader.stop();
+                    VoiceService.stopService(MainActivity.this);
+                });
             }
         });
 
@@ -791,7 +803,7 @@ public class MainActivity extends Activity {
     }
 
     private void openBookPageForEdit() {
-        Bitmap pageBmp = bookPageView.captureScreenshot();
+        Bitmap pageBmp = bookPageView.captureCleanPage();
         if (pageBmp == null) return;
         String key = "ch" + currentChapterIdx + "_p" + bookPageView.getCurrentPage();
         File ovFile = new File(overlayDir(), currentDocId + "_" + key + ".png");
