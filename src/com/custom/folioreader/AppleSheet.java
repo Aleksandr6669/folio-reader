@@ -134,10 +134,10 @@ public class AppleSheet {
 
     private void styleSegItem(TextView tv, boolean active) {
         GradientDrawable gd = new GradientDrawable();
-        gd.setColor(active ? Color.parseColor("#0A84FF") : Color.TRANSPARENT);
+        gd.setColor(active ? Color.WHITE : Color.TRANSPARENT);
         gd.setCornerRadius(dp(9));
         tv.setBackground(gd);
-        tv.setTextColor(active ? Color.WHITE : Color.parseColor("#A1A1AA"));
+        tv.setTextColor(active ? Color.parseColor("#0E0F12") : Color.parseColor("#9CA3AF"));
     }
 
     public TextView addActionRow(String label, int textColor, Runnable onClick) {

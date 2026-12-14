@@ -122,8 +122,9 @@ public class MainActivity extends Activity {
             @Override
             public void onStateChanged(boolean playing) {
                 if (bookVoiceBtn != null) {
-                    bookVoiceBtn.setText(playing ? tr("⏸ Стоп", "⏸ Stop") : tr("🔊 Озвучка", "🔊 Read"));
-                    bookVoiceBtn.setBackground(pillBg(playing ? Color.parseColor("#DC2626") : Color.parseColor("#2A2D38"), 12, Color.argb(35, 255, 255, 255)));
+                    bookVoiceBtn.setText(playing ? tr("■ Стоп", "■ Stop") : tr("♪ Голос", "♪ Voice"));
+                    bookVoiceBtn.setBackground(pillBg(playing ? Color.WHITE : Color.parseColor("#22252C"), 12, Color.argb(40, 255, 255, 255)));
+                    bookVoiceBtn.setTextColor(playing ? Color.parseColor("#0E0F12") : Color.WHITE);
                 }
             }
             @Override
@@ -234,10 +235,10 @@ public class MainActivity extends Activity {
         filters.setOrientation(LinearLayout.HORIZONTAL);
         filters.setPadding(dp(24), dp(2), dp(24), dp(12));
         String[][] fDefs = {
-                {"all", "Все"},
-                {"book", "Книги (EPUB · FB2 · TXT)"},
+                {"all", tr("Все", "All")},
+                {"book", tr("Книги", "Books")},
                 {"pdf", "PDF"},
-                {"image", "Фото"}
+                {"image", tr("Фото", "Photos")}
         };
         List<Button> filterBtns = new ArrayList<>();
         for (String[] fd : fDefs) {
@@ -527,28 +528,28 @@ public class MainActivity extends Activity {
         bookTopRow.setOrientation(LinearLayout.HORIZONTAL);
         bookTopRow.setGravity(Gravity.CENTER_VERTICAL);
 
-        Button back = makeBtn("←", Color.parseColor("#2A2D38"), Color.WHITE);
+        Button back = makeBtn("←", Color.parseColor("#22252C"), Color.WHITE);
         LinearLayout.LayoutParams bkLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         bkLp.rightMargin = dp(8);
         back.setLayoutParams(bkLp);
         back.setOnClickListener(v -> { voiceReader.stop(); showScreen(0); });
         bookTopRow.addView(back);
 
-        Button editBookBtn = makeBtn("✏️", Color.parseColor("#007AFF"), Color.WHITE);
+        Button editBookBtn = makeBtn(tr("✎ Ред.", "✎ Edit"), Color.WHITE, Color.parseColor("#0E0F12"));
         LinearLayout.LayoutParams ebLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         ebLp.rightMargin = dp(8);
         editBookBtn.setLayoutParams(ebLp);
         editBookBtn.setOnClickListener(v -> { voiceReader.stop(); openBookPageForEdit(); });
         bookTopRow.addView(editBookBtn);
 
-        Button tocBtn = makeBtn(tr("Главы", "Chapters"), Color.parseColor("#2A2D38"), Color.WHITE);
+        Button tocBtn = makeBtn(tr("▤ Главы", "▤ Index"), Color.parseColor("#22252C"), Color.WHITE);
         LinearLayout.LayoutParams tcLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         tcLp.rightMargin = dp(8);
         tocBtn.setLayoutParams(tcLp);
         tocBtn.setOnClickListener(v -> showTocDialog());
         bookTopRow.addView(tocBtn);
 
-        bookVoiceBtn = makeBtn(tr("🔊 Озвучка", "🔊 Read"), Color.parseColor("#2A2D38"), Color.WHITE);
+        bookVoiceBtn = makeBtn(tr("♪ Голос", "♪ Voice"), Color.parseColor("#22252C"), Color.WHITE);
         LinearLayout.LayoutParams vcLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         vcLp.rightMargin = dp(8);
         bookVoiceBtn.setLayoutParams(vcLp);
@@ -558,7 +559,7 @@ public class MainActivity extends Activity {
         });
         bookTopRow.addView(bookVoiceBtn);
 
-        Button settingsBtn = makeBtn(tr("⚙️ Настройки", "⚙️ Settings"), Color.parseColor("#2A2D38"), Color.WHITE);
+        Button settingsBtn = makeBtn(tr("⚙ Опции", "⚙ Opts"), Color.parseColor("#22252C"), Color.WHITE);
         settingsBtn.setOnClickListener(v -> showBookSettingsDialog());
         bookTopRow.addView(settingsBtn);
 
@@ -755,21 +756,21 @@ public class MainActivity extends Activity {
         readTopRow.setOrientation(LinearLayout.HORIZONTAL);
         readTopRow.setGravity(Gravity.CENTER_VERTICAL);
 
-        Button back = makeBtn("←", Color.parseColor("#2A2D38"), Color.WHITE);
+        Button back = makeBtn("←", Color.parseColor("#22252C"), Color.WHITE);
         LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         bLp.rightMargin = dp(8);
         back.setLayoutParams(bLp);
         back.setOnClickListener(v -> { saveCurrentOverlay(); showScreen(0); });
         readTopRow.addView(back);
 
-        Button editBtn = makeBtn("✏️", Color.parseColor("#007AFF"), Color.WHITE);
+        Button editBtn = makeBtn(tr("✎ Ред.", "✎ Edit"), Color.WHITE, Color.parseColor("#0E0F12"));
         LinearLayout.LayoutParams editLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         editLp.rightMargin = dp(8);
         editBtn.setLayoutParams(editLp);
         editBtn.setOnClickListener(v -> setCanvasEditMode(true));
         readTopRow.addView(editBtn);
 
-        Button saveReadBtn = makeBtn("💾 Сохранить", Color.parseColor("#2A2D38"), Color.WHITE);
+        Button saveReadBtn = makeBtn(tr("↓ Сохр.", "↓ Save"), Color.parseColor("#22252C"), Color.WHITE);
         saveReadBtn.setOnClickListener(v -> showSaveDialog());
         readTopRow.addView(saveReadBtn);
 
@@ -828,7 +829,7 @@ public class MainActivity extends Activity {
         editTopRow.setOrientation(LinearLayout.HORIZONTAL);
         editTopRow.setGravity(Gravity.CENTER_VERTICAL);
 
-        Button doneBtn = makeBtn("✓ Готово", Color.parseColor("#16A34A"), Color.WHITE);
+        Button doneBtn = makeBtn(tr("✓ Готово", "✓ Done"), Color.WHITE, Color.parseColor("#0E0F12"));
         LinearLayout.LayoutParams dLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         dLp.rightMargin = dp(6);
         doneBtn.setLayoutParams(dLp);
@@ -839,35 +840,35 @@ public class MainActivity extends Activity {
         });
         editTopRow.addView(doneBtn);
 
-        Button undoBtn = makeBtn("↩", Color.parseColor("#2A2D38"), Color.WHITE);
+        Button undoBtn = makeBtn("↩", Color.parseColor("#22252C"), Color.WHITE);
         LinearLayout.LayoutParams uLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         uLp.rightMargin = dp(6);
         undoBtn.setLayoutParams(uLp);
         undoBtn.setOnClickListener(v -> annotateView.undo());
         editTopRow.addView(undoBtn);
 
-        Button redoBtn = makeBtn("↪", Color.parseColor("#2A2D38"), Color.WHITE);
+        Button redoBtn = makeBtn("↪", Color.parseColor("#22252C"), Color.WHITE);
         LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         rLp.rightMargin = dp(6);
         redoBtn.setLayoutParams(rLp);
         redoBtn.setOnClickListener(v -> annotateView.redo());
         editTopRow.addView(redoBtn);
 
-        Button zm = makeBtn("−", Color.parseColor("#2A2D38"), Color.WHITE);
+        Button zm = makeBtn("−", Color.parseColor("#22252C"), Color.WHITE);
         LinearLayout.LayoutParams zmLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         zmLp.rightMargin = dp(6);
         zm.setLayoutParams(zmLp);
         zm.setOnClickListener(v -> annotateView.setZoom(annotateView.getZoom() - 0.25f));
         editTopRow.addView(zm);
 
-        Button zp = makeBtn("+", Color.parseColor("#2A2D38"), Color.WHITE);
+        Button zp = makeBtn("+", Color.parseColor("#22252C"), Color.WHITE);
         LinearLayout.LayoutParams zpLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         zpLp.rightMargin = dp(6);
         zp.setLayoutParams(zpLp);
         zp.setOnClickListener(v -> annotateView.setZoom(annotateView.getZoom() + 0.25f));
         editTopRow.addView(zp);
 
-        Button saveEditBtn = makeBtn("💾", Color.parseColor("#007AFF"), Color.WHITE);
+        Button saveEditBtn = makeBtn(tr("↓ Сохр.", "↓ Save"), Color.parseColor("#22252C"), Color.WHITE);
         saveEditBtn.setOnClickListener(v -> showSaveDialog());
         editTopRow.addView(saveEditBtn);
 
@@ -984,21 +985,21 @@ public class MainActivity extends Activity {
         tools.setPadding(dp(10), dp(10), dp(10), dp(12));
 
         Object[][] toolDefs = {
-                {AnnotateView.TOOL_PAN, "✋ Рука"},
-                {AnnotateView.TOOL_PEN, "🖋 Ручка"},
-                {AnnotateView.TOOL_PENCIL, "✏️ Карандаш"},
-                {AnnotateView.TOOL_HIGHLIGHT, "🖍 Маркер"},
-                {AnnotateView.TOOL_TEXT, "T Текст"},
+                {AnnotateView.TOOL_PAN, tr("✥ Рука", "✥ Pan")},
+                {AnnotateView.TOOL_PEN, tr("✎ Перо", "✎ Pen")},
+                {AnnotateView.TOOL_PENCIL, tr("╱ Карандаш", "╱ Pencil")},
+                {AnnotateView.TOOL_HIGHLIGHT, tr("▬ Маркер", "▬ Marker")},
+                {AnnotateView.TOOL_TEXT, tr("T Текст", "T Text")},
                 {AnnotateView.TOOL_CHECK, "✓"},
                 {AnnotateView.TOOL_CROSS, "✕"},
                 {AnnotateView.TOOL_CIRCLE, "○"},
-                {AnnotateView.TOOL_LINE, "━ Линия"},
-                {AnnotateView.TOOL_RECT, "□ Рамка"},
-                {AnnotateView.TOOL_ERASER, "Ластик"}
+                {AnnotateView.TOOL_LINE, tr("━ Линия", "━ Line")},
+                {AnnotateView.TOOL_RECT, tr("□ Рамка", "□ Box")},
+                {AnnotateView.TOOL_ERASER, tr("⌫ Ластик", "⌫ Erase")}
         };
         for (Object[] td : toolDefs) {
             int tId = (Integer) td[0];
-            Button tb = makeBtn((String) td[1], Color.parseColor("#2A2D38"), Color.WHITE);
+            Button tb = makeBtn((String) td[1], Color.parseColor("#22252C"), Color.WHITE);
             tb.setTag(tId);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             lp.rightMargin = dp(6);
@@ -1008,14 +1009,14 @@ public class MainActivity extends Activity {
             tools.addView(tb);
         }
 
-        Button szBtn = makeBtn("Толщина: XS", Color.parseColor("#2A2D38"), Color.WHITE);
+        Button szBtn = makeBtn(tr("Размер: XS", "Size: XS"), Color.parseColor("#22252C"), Color.WHITE);
         LinearLayout.LayoutParams szLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         szLp.rightMargin = dp(8);
         szBtn.setLayoutParams(szLp);
         szBtn.setOnClickListener(v -> {
             sizeIdx = (sizeIdx + 1) % SIZES.length;
             annotateView.setStrokeWidth(SIZES[sizeIdx]);
-            szBtn.setText("Толщина: " + SIZE_LABELS[sizeIdx]);
+            szBtn.setText(tr("Размер: ", "Size: ") + SIZE_LABELS[sizeIdx]);
         });
         tools.addView(szBtn);
 
@@ -1035,7 +1036,7 @@ public class MainActivity extends Activity {
             tools.addView(sw);
         }
 
-        Button clrBtn = makeBtn("Очистить", Color.parseColor("#7F1D1D"), Color.parseColor("#FECACA"));
+        Button clrBtn = makeBtn(tr("✕ Очистить", "✕ Clear"), Color.parseColor("#22252C"), Color.parseColor("#D1D5DB"));
         clrBtn.setOnClickListener(v -> annotateView.clearOverlay());
         tools.addView(clrBtn);
 
@@ -1070,8 +1071,8 @@ public class MainActivity extends Activity {
         annotateView.setTool(tId);
         for (Button b : toolButtons) {
             boolean on = ((Integer) b.getTag()) == tId;
-            b.setBackground(pillBg(on ? Color.parseColor("#007AFF") : Color.parseColor("#2A2D38"), 12, Color.argb(35, 255, 255, 255)));
-            b.setTextColor(Color.WHITE);
+            b.setBackground(pillBg(on ? Color.WHITE : Color.parseColor("#22252C"), 12, Color.argb(38, 255, 255, 255)));
+            b.setTextColor(on ? Color.parseColor("#0E0F12") : Color.WHITE);
         }
     }
 
@@ -1333,15 +1334,15 @@ public class MainActivity extends Activity {
     private void showSaveDialog() {
         hideKeyboard();
         AppleSheet sheet = new AppleSheet(root, tr("Сохранение и экспорт", "Save & Export"));
-        sheet.addActionRow(tr("💾 Сохранить пометки (в отдельный файл)", "💾 Save Notes (separate file)"), Color.WHITE, () -> {
+        sheet.addActionRow(tr("↓ Сохранить пометки", "↓ Save Notes"), Color.WHITE, () -> {
             saveCurrentOverlay();
             sheet.dismiss();
         });
-        sheet.addActionRow(tr("📄 Экспорт в PDF (с пометками)", "📄 Export to PDF (with notes)"), Color.parseColor("#0A84FF"), () -> {
+        sheet.addActionRow(tr("↗ Экспорт в PDF", "↗ Export to PDF"), Color.WHITE, () -> {
             sheet.dismiss();
             exportAsPdf();
         });
-        sheet.addActionRow(tr("🖼 Экспорт: Эта страница как картинка (PNG)", "🖼 Export: Current Page as Image (PNG)"), Color.parseColor("#0A84FF"), () -> {
+        sheet.addActionRow(tr("↗ Экспорт страницы (PNG)", "↗ Export Page (PNG)"), Color.WHITE, () -> {
             sheet.dismiss();
             exportScreenshot(annotateView.captureScreenshot());
         });
