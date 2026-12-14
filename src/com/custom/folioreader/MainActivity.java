@@ -390,7 +390,7 @@ public class MainActivity extends Activity {
     }
 
     private Bitmap getOrBuildCover(DocItem item) {
-        File tf = new File(thumbDir(), "v2_" + md5Short(item.fileName) + ".jpg");
+        File tf = new File(thumbDir(), "v3_" + md5Short(item.fileName) + ".jpg");
         if (tf.exists()) {
             Bitmap b = BitmapFactory.decodeFile(tf.getAbsolutePath());
             if (b != null) return b;
@@ -416,11 +416,40 @@ public class MainActivity extends Activity {
                 pr.close();
                 pfd.close();
             } else {
-                out = renderBookCoverBitmap(src, item.fileName, item.name);
+                // Auto-extract real book title from metadata if not yet saved
+                int sep = item.fileName.indexOf("__");
+                String docId = sep >= 0 ? item.fileName.substring(0, sep) : md5Short(item.fileName);
+                if (prefs.getString("title_" + docId, null) == null) {
+                    try {
+                        JSONObject book = BookParser.parseBook(src, item.fileName);
+                        String metaTitle = book.optString("title", "").trim();
+                        String rawName = sep >= 0 ? item.fileName.substring(sep + 2) : item.fileName;
+                        if (!metaTitle.isEmpty() && !metaTitle.equalsIgnoreCase(rawName.replaceFirst("\\.[^.]+$", ""))) {
+                            prefs.edit().putString("title_" + docId, metaTitle).apply();
+                            item.name = metaTitle;
+                            runOnUiThread(() -> libAdapter.notifyDataSetChanged());
+                        }
+                    } catch (Exception ignored) {}
+                }
+                // Try real embedded cover image first!
+                byte[] coverBytes = BookParser.extractCoverBytes(src, item.fileName);
+                if (coverBytes != null && coverBytes.length > 100) {
+                    BitmapFactory.Options opts = new BitmapFactory.Options();
+                    opts.inJustDecodeBounds = true;
+                    BitmapFactory.decodeByteArray(coverBytes, 0, coverBytes.length, opts);
+                    int sample = 1;
+                    while (opts.outWidth / sample > 400 || opts.outHeight / sample > 560) sample *= 2;
+                    opts.inJustDecodeBounds = false;
+                    opts.inSampleSize = sample;
+                    out = BitmapFactory.decodeByteArray(coverBytes, 0, coverBytes.length, opts);
+                }
+                if (out == null) {
+                    out = renderBookCoverBitmap(src, item.fileName, item.name);
+                }
             }
             if (out != null) {
                 try (FileOutputStream fos = new FileOutputStream(tf)) {
-                    out.compress(Bitmap.CompressFormat.JPEG, 85, fos);
+                    out.compress(Bitmap.CompressFormat.JPEG, 88, fos);
                 }
             }
         } catch (Exception ignored) {}

@@ -86,9 +86,40 @@ public class BookPageView extends View {
     }
 
     public void setHtmlContent(String html, int initialPage) {
-        fullText = Html.fromHtml(html != null ? html : "", Html.FROM_HTML_MODE_LEGACY);
+        final String safeHtml = html != null ? html : "";
         currentPage = Math.max(0, initialPage);
-        post(this::paginate);
+        post(() -> {
+            int maxW = Math.max(320, getWidth() - padH * 2);
+            int maxH = Math.max(400, Math.round((getHeight() - padTop - padBot) * 0.78f));
+            Html.ImageGetter imgGetter = source -> {
+                if (source == null || !source.startsWith("data:")) return null;
+                try {
+                    int comma = source.indexOf(',');
+                    if (comma < 0) return null;
+                    byte[] bytes = android.util.Base64.decode(source.substring(comma + 1), android.util.Base64.DEFAULT);
+                    android.graphics.BitmapFactory.Options opts = new android.graphics.BitmapFactory.Options();
+                    opts.inJustDecodeBounds = true;
+                    android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.length, opts);
+                    int sample = 1;
+                    while (opts.outWidth / sample > maxW || opts.outHeight / sample > maxH) sample *= 2;
+                    opts.inJustDecodeBounds = false;
+                    opts.inSampleSize = sample;
+                    Bitmap bmp = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.length, opts);
+                    if (bmp == null) return null;
+                    float sc = Math.min((float) maxW / Math.max(1, bmp.getWidth()), (float) maxH / Math.max(1, bmp.getHeight()));
+                    if (sc > 1f) sc = 1f;
+                    int dw = Math.max(1, Math.round(bmp.getWidth() * sc));
+                    int dh = Math.max(1, Math.round(bmp.getHeight() * sc));
+                    android.graphics.drawable.BitmapDrawable d = new android.graphics.drawable.BitmapDrawable(getResources(), bmp);
+                    d.setBounds(0, 0, dw, dh);
+                    return d;
+                } catch (Exception e) {
+                    return null;
+                }
+            };
+            fullText = Html.fromHtml(safeHtml, Html.FROM_HTML_MODE_LEGACY, imgGetter, null);
+            paginate();
+        });
     }
 
     public void changeFontSize(float delta) {

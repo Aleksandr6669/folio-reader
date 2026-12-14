@@ -169,11 +169,12 @@ public class BookParser {
 
             String opf = new String(readAll(zf.getInputStream(zf.getEntry(opfPath))), StandardCharsets.UTF_8);
 
-            // Title
+            // Title (supports <dc:title> and <title>)
             String title = displayName.replaceFirst("\\.epub$", "");
-            Matcher mt = Pattern.compile("<dc:title[^>]*>(.*?)</dc:title>", Pattern.DOTALL | Pattern.CASE_INSENSITIVE).matcher(opf);
+            Matcher mt = Pattern.compile("<(?:dc:)?title[^>]*>(.*?)</(?:dc:)?title>", Pattern.DOTALL | Pattern.CASE_INSENSITIVE).matcher(opf);
             if (mt.find()) {
-                String t = mt.group(1).replaceAll("<[^>]+>", "").trim();
+                String t = mt.group(1).replaceAll("<[^>]+>", "")
+                        .replace("&amp;", "&").replace("&quot;", "\"").replace("&lt;", "<").replace("&gt;", ">").trim();
                 if (!t.isEmpty()) title = t;
             }
 
@@ -212,19 +213,24 @@ public class BookParser {
                 body = body.replaceAll("(?is)<script[^>]*>.*?</script>", "")
                            .replaceAll("(?is)<style[^>]*>.*?</style>", "");
 
+                // Inline images (<= 1.5MB) as base64 data URIs
+                String chDir = "";
+                int cs = fullPath.lastIndexOf('/');
+                if (cs >= 0) chDir = fullPath.substring(0, cs + 1);
+                body = inlineEpubImages(zf, chDir, body);
+
+                // Skip completely empty spine pages (no text and no images)
+                String plainCheck = body.replaceAll("<[^>]+>", "").replaceAll("\\s+", "").trim();
+                boolean hasImg = body.toLowerCase().contains("<img");
+                if (plainCheck.isEmpty() && !hasImg) continue;
+
                 // Extract chapter title if present
-                String chTitle = "Глава " + chIdx;
+                String chTitle = (!hasImg || !plainCheck.isEmpty()) ? ("Глава " + chIdx) : "Обложка";
                 Matcher mh = Pattern.compile("<h[1-3][^>]*>(.*?)</h[1-3]>", Pattern.DOTALL | Pattern.CASE_INSENSITIVE).matcher(body);
                 if (mh.find()) {
                     String ht = mh.group(1).replaceAll("<[^>]+>", "").replaceAll("\\s+", " ").trim();
                     if (!ht.isEmpty() && ht.length() <= 60) chTitle = ht;
                 }
-
-                // Inline small images (<= 512KB) as base64 data URIs
-                String chDir = "";
-                int cs = fullPath.lastIndexOf('/');
-                if (cs >= 0) chDir = fullPath.substring(0, cs + 1);
-                body = inlineEpubImages(zf, chDir, body);
 
                 JSONObject ch = new JSONObject();
                 ch.put("title", chTitle);
@@ -238,6 +244,87 @@ public class BookParser {
             out.put("chapters", chapters);
             return out;
         }
+    }
+
+    /** Extracts real embedded cover image bytes from EPUB or FB2/FB2.ZIP, or returns null if none. */
+    public static byte[] extractCoverBytes(File file, String fileName) {
+        String lower = fileName.toLowerCase();
+        try {
+            if (lower.endsWith(".epub")) {
+                try (ZipFile zf = new ZipFile(file)) {
+                    String opfPath = null;
+                    ZipEntry contEntry = zf.getEntry("META-INF/container.xml");
+                    if (contEntry != null) {
+                        String cont = new String(readAll(zf.getInputStream(contEntry)), StandardCharsets.UTF_8);
+                        Matcher m = Pattern.compile("full-path=[\"']([^\"']+)[\"']").matcher(cont);
+                        if (m.find()) opfPath = m.group(1);
+                    }
+                    if (opfPath == null) return null;
+                    String baseDir = opfPath.contains("/") ? opfPath.substring(0, opfPath.lastIndexOf('/') + 1) : "";
+                    String opf = new String(readAll(zf.getInputStream(zf.getEntry(opfPath))), StandardCharsets.UTF_8);
+
+                    String coverId = null;
+                    Matcher mc = Pattern.compile("<meta[^>]*name=[\"']cover[\"'][^>]*content=[\"']([^\"']+)[\"']", Pattern.CASE_INSENSITIVE).matcher(opf);
+                    if (mc.find()) coverId = mc.group(1);
+                    if (coverId == null) {
+                        Matcher mc2 = Pattern.compile("<meta[^>]*content=[\"']([^\"']+)[\"'][^>]*name=[\"']cover[\"']", Pattern.CASE_INSENSITIVE).matcher(opf);
+                        if (mc2.find()) coverId = mc2.group(1);
+                    }
+
+                    String coverHref = null;
+                    Matcher mm = Pattern.compile("<item\\s+[^>]+>", Pattern.CASE_INSENSITIVE).matcher(opf);
+                    while (mm.find()) {
+                        String tag = mm.group(0);
+                        Matcher mid = Pattern.compile("id=[\"']([^\"']+)[\"']").matcher(tag);
+                        Matcher mhref = Pattern.compile("href=[\"']([^\"']+)[\"']").matcher(tag);
+                        if (!mid.find() || !mhref.find()) continue;
+                        String id = mid.group(1), href = mhref.group(1);
+                        String hl = href.toLowerCase();
+                        boolean isImg = hl.endsWith(".jpg") || hl.endsWith(".jpeg") || hl.endsWith(".png") || hl.endsWith(".webp");
+                        if (!isImg) continue;
+                        if (coverId != null && coverId.equals(id)) { coverHref = href; break; }
+                        if (tag.toLowerCase().contains("cover-image")) { coverHref = href; break; }
+                        if (coverHref == null && (id.toLowerCase().contains("cover") || hl.contains("cover"))) {
+                            coverHref = href;
+                        }
+                    }
+                    if (coverHref != null) {
+                        ZipEntry ze = zf.getEntry(baseDir + coverHref);
+                        if (ze == null) ze = zf.getEntry(coverHref);
+                        if (ze != null) return readAll(zf.getInputStream(ze));
+                    }
+                }
+            } else if (lower.endsWith(".fb2") || lower.endsWith(".fb2.zip")) {
+                byte[] rawBytes;
+                if (lower.endsWith(".fb2.zip")) {
+                    rawBytes = null;
+                    try (ZipFile zf = new ZipFile(file)) {
+                        java.util.Enumeration<? extends ZipEntry> en = zf.entries();
+                        while (en.hasMoreElements()) {
+                            ZipEntry ze = en.nextElement();
+                            if (!ze.isDirectory() && ze.getName().toLowerCase().endsWith(".fb2")) {
+                                rawBytes = readAll(zf.getInputStream(ze));
+                                break;
+                            }
+                        }
+                    }
+                } else {
+                    rawBytes = readFile(file);
+                }
+                if (rawBytes != null) {
+                    String xml = decodeSmart(rawBytes);
+                    Matcher mcp = Pattern.compile("<coverpage[^>]*>.*?href=[\"']#?([^\"']+)[\"']", Pattern.DOTALL | Pattern.CASE_INSENSITIVE).matcher(xml);
+                    if (mcp.find()) {
+                        String binId = Pattern.quote(mcp.group(1));
+                        Matcher mb = Pattern.compile("<binary[^>]*id=[\"']" + binId + "[\"'][^>]*>(.*?)</binary>", Pattern.DOTALL | Pattern.CASE_INSENSITIVE).matcher(xml);
+                        if (mb.find()) {
+                            return Base64.decode(mb.group(1).replaceAll("\\s+", ""), Base64.DEFAULT);
+                        }
+                    }
+                }
+            }
+        } catch (Exception ignored) {}
+        return null;
     }
 
     private static String inlineEpubImages(ZipFile zf, String chDir, String html) {
