@@ -474,70 +474,56 @@ public class MainActivity extends Activity {
         });
         bookView.addView(bookPageView, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        // Floating Top Bar (2-row unified dark glass: Row 1 = Back + Title, Row 2 = Actions)
+        // Floating Top Bar (Full-width edge-to-edge, Row 1 = Centered Title, Row 2 = Compact Actions)
         bookTopBar = new LinearLayout(this);
         bookTopBar.setOrientation(LinearLayout.VERTICAL);
-        bookTopBar.setBackground(pillBg(Color.argb(242, 24, 26, 32), 20, Color.argb(35, 255, 255, 255)));
-        bookTopBar.setPadding(dp(10), dp(8), dp(10), dp(8));
+        bookTopBar.setBackgroundColor(Color.argb(244, 20, 22, 28));
+        bookTopBar.setPadding(dp(10), dp(28), dp(10), dp(8));
         bookTopBar.setElevation(dp(8));
-
-        LinearLayout bookHeadRow = new LinearLayout(this);
-        bookHeadRow.setOrientation(LinearLayout.HORIZONTAL);
-        bookHeadRow.setGravity(Gravity.CENTER_VERTICAL);
-
-        Button back = makeBtn("←", Color.parseColor("#2A2D38"), Color.WHITE);
-        back.setOnClickListener(v -> showScreen(0));
-        bookHeadRow.addView(back);
 
         bookTitleTxt = new TextView(this);
         bookTitleTxt.setTextColor(Color.WHITE);
         bookTitleTxt.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
         bookTitleTxt.setTypeface(Typeface.DEFAULT_BOLD);
+        bookTitleTxt.setGravity(Gravity.CENTER);
         bookTitleTxt.setSingleLine(true);
         bookTitleTxt.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        bookTitleTxt.setPadding(dp(10), 0, dp(6), 0);
-        bookHeadRow.addView(bookTitleTxt, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        bookTopBar.addView(bookHeadRow);
+        bookTitleTxt.setPadding(dp(8), 0, dp(8), dp(6));
+        bookTopBar.addView(bookTitleTxt, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        HorizontalScrollView bookActScroll = new HorizontalScrollView(this);
-        bookActScroll.setHorizontalScrollBarEnabled(false);
         LinearLayout bookTopRow = new LinearLayout(this);
         bookTopRow.setOrientation(LinearLayout.HORIZONTAL);
         bookTopRow.setGravity(Gravity.CENTER_VERTICAL);
-        bookTopRow.setPadding(0, dp(8), 0, 0);
 
-        Button editBookBtn = makeBtn("✏️ Редактировать", Color.parseColor("#007AFF"), Color.WHITE);
+        Button back = makeBtn("←", Color.parseColor("#2A2D38"), Color.WHITE);
+        LinearLayout.LayoutParams bkLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        bkLp.rightMargin = dp(8);
+        back.setLayoutParams(bkLp);
+        back.setOnClickListener(v -> showScreen(0));
+        bookTopRow.addView(back);
+
+        Button editBookBtn = makeBtn("✏️", Color.parseColor("#007AFF"), Color.WHITE);
         LinearLayout.LayoutParams ebLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        ebLp.rightMargin = dp(6);
+        ebLp.rightMargin = dp(8);
         editBookBtn.setLayoutParams(ebLp);
         editBookBtn.setOnClickListener(v -> openBookPageForEdit());
         bookTopRow.addView(editBookBtn);
 
-        Button aaBtn = makeBtn("Aa", Color.parseColor("#2A2D38"), Color.WHITE);
-        LinearLayout.LayoutParams aaLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        aaLp.rightMargin = dp(6);
-        aaBtn.setLayoutParams(aaLp);
-        aaBtn.setOnClickListener(v -> showBookAppearanceDialog());
-        bookTopRow.addView(aaBtn);
-
         Button tocBtn = makeBtn("Главы", Color.parseColor("#2A2D38"), Color.WHITE);
         LinearLayout.LayoutParams tcLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        tcLp.rightMargin = dp(6);
+        tcLp.rightMargin = dp(8);
         tocBtn.setLayoutParams(tcLp);
         tocBtn.setOnClickListener(v -> showTocDialog());
         bookTopRow.addView(tocBtn);
 
-        Button shotBtn = makeBtn("📷 Скриншот", Color.parseColor("#2A2D38"), Color.WHITE);
-        shotBtn.setOnClickListener(v -> exportScreenshot(bookPageView.captureScreenshot()));
-        bookTopRow.addView(shotBtn);
+        Button aaBtn = makeBtn("Aa", Color.parseColor("#2A2D38"), Color.WHITE);
+        aaBtn.setOnClickListener(v -> showBookAppearanceDialog());
+        bookTopRow.addView(aaBtn);
 
-        bookActScroll.addView(bookTopRow);
-        bookTopBar.addView(bookActScroll);
+        bookTopBar.addView(bookTopRow);
         bookTopBar.setVisibility(View.GONE);
-        FrameLayout.LayoutParams bTopLp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP);
-        bTopLp.setMargins(dp(10), dp(28), dp(10), 0);
-        bookView.addView(bookTopBar, bTopLp);
+        bookView.addView(bookTopBar, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP));
 
         // Floating Bottom Bar (hidden until summoned)
         bookBotBar = new LinearLayout(this);
@@ -673,70 +659,56 @@ public class MainActivity extends Activity {
         canvasView.addView(annotateView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        // Reading Mode Top HUD (2-row unified dark glass: Row 1 = Back + Title, Row 2 = Actions)
+        // Reading Mode Top HUD (Full-width edge-to-edge, Row 1 = Centered Title, Row 2 = Compact Actions)
         canvasTopPill = new LinearLayout(this);
         canvasTopPill.setOrientation(LinearLayout.VERTICAL);
-        canvasTopPill.setBackground(pillBg(Color.argb(242, 24, 26, 32), 20, Color.argb(35, 255, 255, 255)));
-        canvasTopPill.setPadding(dp(10), dp(8), dp(10), dp(8));
+        canvasTopPill.setBackgroundColor(Color.argb(244, 20, 22, 28));
+        canvasTopPill.setPadding(dp(10), dp(28), dp(10), dp(8));
         canvasTopPill.setElevation(dp(8));
-
-        LinearLayout readHeadRow = new LinearLayout(this);
-        readHeadRow.setOrientation(LinearLayout.HORIZONTAL);
-        readHeadRow.setGravity(Gravity.CENTER_VERTICAL);
-
-        Button back = makeBtn("←", Color.parseColor("#2A2D38"), Color.WHITE);
-        back.setOnClickListener(v -> { saveCurrentOverlay(); showScreen(0); });
-        readHeadRow.addView(back);
 
         canvasTitleTxt = new TextView(this);
         canvasTitleTxt.setTextColor(Color.WHITE);
         canvasTitleTxt.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
         canvasTitleTxt.setTypeface(Typeface.DEFAULT_BOLD);
+        canvasTitleTxt.setGravity(Gravity.CENTER);
         canvasTitleTxt.setSingleLine(true);
         canvasTitleTxt.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        canvasTitleTxt.setPadding(dp(10), 0, dp(6), 0);
-        readHeadRow.addView(canvasTitleTxt, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        canvasTopPill.addView(readHeadRow);
+        canvasTitleTxt.setPadding(dp(8), 0, dp(8), dp(6));
+        canvasTopPill.addView(canvasTitleTxt, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        HorizontalScrollView readActScroll = new HorizontalScrollView(this);
-        readActScroll.setHorizontalScrollBarEnabled(false);
         LinearLayout readTopRow = new LinearLayout(this);
         readTopRow.setOrientation(LinearLayout.HORIZONTAL);
         readTopRow.setGravity(Gravity.CENTER_VERTICAL);
-        readTopRow.setPadding(0, dp(8), 0, 0);
 
-        Button editBtn = makeBtn("✏️ Редактировать", Color.parseColor("#007AFF"), Color.WHITE);
+        Button back = makeBtn("←", Color.parseColor("#2A2D38"), Color.WHITE);
+        LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        bLp.rightMargin = dp(8);
+        back.setLayoutParams(bLp);
+        back.setOnClickListener(v -> { saveCurrentOverlay(); showScreen(0); });
+        readTopRow.addView(back);
+
+        Button editBtn = makeBtn("✏️", Color.parseColor("#007AFF"), Color.WHITE);
         LinearLayout.LayoutParams editLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        editLp.rightMargin = dp(6);
+        editLp.rightMargin = dp(8);
         editBtn.setLayoutParams(editLp);
         editBtn.setOnClickListener(v -> setCanvasEditMode(true));
         readTopRow.addView(editBtn);
-
-        Button shotBtn = makeBtn("📷 Скриншот", Color.parseColor("#2A2D38"), Color.WHITE);
-        LinearLayout.LayoutParams shotLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        shotLp.rightMargin = dp(6);
-        shotBtn.setLayoutParams(shotLp);
-        shotBtn.setOnClickListener(v -> exportScreenshot(annotateView.captureScreenshot()));
-        readTopRow.addView(shotBtn);
 
         Button saveReadBtn = makeBtn("💾 Сохранить", Color.parseColor("#2A2D38"), Color.WHITE);
         saveReadBtn.setOnClickListener(v -> showSaveDialog());
         readTopRow.addView(saveReadBtn);
 
-        readActScroll.addView(readTopRow);
-        canvasTopPill.addView(readActScroll);
-        FrameLayout.LayoutParams topLp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP);
-        topLp.setMargins(dp(10), dp(28), dp(10), 0);
+        canvasTopPill.addView(readTopRow);
         canvasTopPill.setVisibility(View.GONE);
-        canvasView.addView(canvasTopPill, topLp);
+        canvasView.addView(canvasTopPill, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP));
 
-        // Reading Mode Bottom Page Bar (hidden by default until tapped)
+        // Reading Mode Bottom Page Bar (Full-width edge-to-edge, hidden by default until tapped)
         canvasReadBotPill = new LinearLayout(this);
         canvasReadBotPill.setOrientation(LinearLayout.HORIZONTAL);
         canvasReadBotPill.setGravity(Gravity.CENTER_VERTICAL);
-        canvasReadBotPill.setBackground(pillBg(Color.argb(242, 24, 26, 32), 20, Color.argb(35, 255, 255, 255)));
-        canvasReadBotPill.setPadding(dp(12), dp(6), dp(12), dp(6));
+        canvasReadBotPill.setBackgroundColor(Color.argb(244, 20, 22, 28));
+        canvasReadBotPill.setPadding(dp(16), dp(10), dp(16), dp(12));
         canvasReadBotPill.setElevation(dp(8));
 
         Button pPrev = makeBtn("‹ Назад", Color.parseColor("#2A2D38"), Color.WHITE);
@@ -754,47 +726,43 @@ public class MainActivity extends Activity {
         pNext.setOnClickListener(v -> annotateView.flipPageAnimated(1));
         canvasReadBotPill.addView(pNext);
 
-        FrameLayout.LayoutParams readBotLp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
-        readBotLp.setMargins(dp(16), 0, dp(16), dp(14));
         canvasReadBotPill.setVisibility(View.GONE);
-        canvasView.addView(canvasReadBotPill, readBotLp);
+        canvasView.addView(canvasReadBotPill, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
 
-        // Edit Mode Top Bar (SAME 2-row dark glass design as Reading Mode!)
+        // Edit Mode Top Bar (Full-width edge-to-edge, Row 1 = Centered Title, Row 2 = Actions)
         canvasEditTopPill = new LinearLayout(this);
         canvasEditTopPill.setOrientation(LinearLayout.VERTICAL);
-        canvasEditTopPill.setBackground(pillBg(Color.argb(242, 24, 26, 32), 20, Color.argb(35, 255, 255, 255)));
-        canvasEditTopPill.setPadding(dp(10), dp(8), dp(10), dp(8));
+        canvasEditTopPill.setBackgroundColor(Color.argb(244, 20, 22, 28));
+        canvasEditTopPill.setPadding(dp(10), dp(28), dp(10), dp(8));
         canvasEditTopPill.setElevation(dp(8));
-
-        LinearLayout editHeadRow = new LinearLayout(this);
-        editHeadRow.setOrientation(LinearLayout.HORIZONTAL);
-        editHeadRow.setGravity(Gravity.CENTER_VERTICAL);
-
-        Button doneBtn = makeBtn("✓ Готово", Color.parseColor("#16A34A"), Color.WHITE);
-        doneBtn.setOnClickListener(v -> {
-            saveCurrentOverlay();
-            if ("book".equals(currentKind)) showScreen(1);
-            else setCanvasEditMode(false);
-        });
-        editHeadRow.addView(doneBtn);
 
         canvasEditTitleTxt = new TextView(this);
         canvasEditTitleTxt.setTextColor(Color.WHITE);
         canvasEditTitleTxt.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
         canvasEditTitleTxt.setTypeface(Typeface.DEFAULT_BOLD);
+        canvasEditTitleTxt.setGravity(Gravity.CENTER);
         canvasEditTitleTxt.setSingleLine(true);
         canvasEditTitleTxt.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        canvasEditTitleTxt.setPadding(dp(10), 0, dp(6), 0);
-        editHeadRow.addView(canvasEditTitleTxt, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        canvasEditTopPill.addView(editHeadRow);
+        canvasEditTitleTxt.setPadding(dp(8), 0, dp(8), dp(6));
+        canvasEditTopPill.addView(canvasEditTitleTxt, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         HorizontalScrollView editActScroll = new HorizontalScrollView(this);
         editActScroll.setHorizontalScrollBarEnabled(false);
         LinearLayout editTopRow = new LinearLayout(this);
         editTopRow.setOrientation(LinearLayout.HORIZONTAL);
         editTopRow.setGravity(Gravity.CENTER_VERTICAL);
-        editTopRow.setPadding(0, dp(8), 0, 0);
+
+        Button doneBtn = makeBtn("✓ Готово", Color.parseColor("#16A34A"), Color.WHITE);
+        LinearLayout.LayoutParams dLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        dLp.rightMargin = dp(6);
+        doneBtn.setLayoutParams(dLp);
+        doneBtn.setOnClickListener(v -> {
+            saveCurrentOverlay();
+            if ("book".equals(currentKind)) showScreen(1);
+            else setCanvasEditMode(false);
+        });
+        editTopRow.addView(doneBtn);
 
         Button undoBtn = makeBtn("↩", Color.parseColor("#2A2D38"), Color.WHITE);
         LinearLayout.LayoutParams uLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -824,28 +792,26 @@ public class MainActivity extends Activity {
         zp.setOnClickListener(v -> annotateView.setZoom(annotateView.getZoom() + 0.25f));
         editTopRow.addView(zp);
 
-        Button saveEditBtn = makeBtn("💾 Сохранить", Color.parseColor("#007AFF"), Color.WHITE);
+        Button saveEditBtn = makeBtn("💾", Color.parseColor("#007AFF"), Color.WHITE);
         saveEditBtn.setOnClickListener(v -> showSaveDialog());
         editTopRow.addView(saveEditBtn);
 
         editActScroll.addView(editTopRow);
         canvasEditTopPill.addView(editActScroll);
-        FrameLayout.LayoutParams editTopLp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP);
-        editTopLp.setMargins(dp(10), dp(28), dp(10), 0);
         canvasEditTopPill.setVisibility(View.GONE);
-        canvasView.addView(canvasEditTopPill, editTopLp);
+        canvasView.addView(canvasEditTopPill, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP));
 
-        // Floating bottom tools dock (SAME dark glass design!)
+        // Bottom tools dock (Full-width edge-to-edge solid dark bar — never overflows!)
         canvasBotDock = new HorizontalScrollView(this);
         canvasBotDock.setHorizontalScrollBarEnabled(false);
-        canvasBotDock.setBackground(pillBg(Color.argb(242, 24, 26, 32), 20, Color.argb(35, 255, 255, 255)));
+        canvasBotDock.setBackgroundColor(Color.argb(244, 20, 22, 28));
         canvasBotDock.setElevation(dp(10));
 
         LinearLayout tools = new LinearLayout(this);
         tools.setOrientation(LinearLayout.HORIZONTAL);
         tools.setGravity(Gravity.CENTER_VERTICAL);
-        tools.setPadding(dp(10), dp(8), dp(10), dp(8));
+        tools.setPadding(dp(10), dp(10), dp(10), dp(12));
 
         Object[][] toolDefs = {
                 {AnnotateView.TOOL_PAN, "✋ Рука"},
@@ -906,14 +872,10 @@ public class MainActivity extends Activity {
         clrBtn.setOnClickListener(v -> annotateView.clearOverlay());
         tools.addView(clrBtn);
 
-        canvasBotDock.setClipToOutline(true);
         canvasBotDock.addView(tools);
         canvasBotDock.setVisibility(View.GONE);
-
-        FrameLayout.LayoutParams botLp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
-        botLp.setMargins(dp(10), 0, dp(10), dp(12));
-        canvasView.addView(canvasBotDock, botLp);
+        canvasView.addView(canvasBotDock, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
 
         selectTool(AnnotateView.TOOL_PEN);
     }
@@ -1194,24 +1156,39 @@ public class MainActivity extends Activity {
     }
 
     private void showSaveDialog() {
-        List<String> items = new ArrayList<>();
-        items.add("Сохранить пометки (отдельно для этого файла)");
-        if ("pdf".equals(currentKind)) items.add("Пересохранить в PDF (с пометками)");
-        else if ("image".equals(currentKind)) items.add("Сохранить фото с пометками (PNG)");
-        items.add("Скриншот текущей страницы (PNG)");
-
+        String[] items = {
+                "Сохранить пометки (в отдельный файл)",
+                "Экспорт →"
+        };
         new AlertDialog.Builder(this)
                 .setTitle("Сохранение")
-                .setItems(items.toArray(new String[0]), (d, which) -> {
+                .setItems(items, (d, which) -> {
                     if (which == 0) {
                         saveCurrentOverlay();
                         Toast.makeText(this, "Пометки сохранены отдельно!", Toast.LENGTH_SHORT).show();
-                    } else if (which == 1) {
-                        exportCurrentDoc();
                     } else {
-                        exportScreenshot(annotateView.captureScreenshot());
+                        showExportDialog();
                     }
                 })
+                .show();
+    }
+
+    private void showExportDialog() {
+        List<String> items = new ArrayList<>();
+        List<Runnable> actions = new ArrayList<>();
+        if ("pdf".equals(currentKind)) {
+            items.add("Экспортировать как PDF-файл (с пометками)");
+            actions.add(this::exportCurrentDoc);
+        } else if ("image".equals(currentKind)) {
+            items.add("Экспортировать как фото (PNG, с пометками)");
+            actions.add(this::exportCurrentDoc);
+        }
+        items.add("Экспортировать эту страницу как картинку (PNG, без кнопок)");
+        actions.add(() -> exportScreenshot(annotateView.captureScreenshot()));
+
+        new AlertDialog.Builder(this)
+                .setTitle("Экспорт")
+                .setItems(items.toArray(new String[0]), (d, which) -> actions.get(which).run())
                 .show();
     }
 
