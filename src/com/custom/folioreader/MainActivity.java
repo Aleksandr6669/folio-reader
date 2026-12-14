@@ -646,13 +646,7 @@ public class MainActivity extends Activity {
         bookTopBar.setElevation(dp(8));
 
         bookTitleTxt = new TextView(this);
-        bookTitleTxt.setTextColor(Color.WHITE);
-        bookTitleTxt.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
-        bookTitleTxt.setTypeface(Typeface.DEFAULT_BOLD);
-        bookTitleTxt.setGravity(Gravity.CENTER);
-        bookTitleTxt.setSingleLine(true);
-        bookTitleTxt.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        bookTitleTxt.setPadding(dp(8), 0, dp(8), dp(6));
+        bookTitleTxt.setVisibility(View.GONE);
         bookTopBar.addView(bookTitleTxt, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         HorizontalScrollView bookActScroll = new HorizontalScrollView(this);
@@ -864,6 +858,30 @@ public class MainActivity extends Activity {
     private void loadCurrentChapter(int page) {
         if (currentChapters == null || currentChapterIdx < 0 || currentChapterIdx >= currentChapters.length()) return;
         JSONObject ch = currentChapters.optJSONObject(currentChapterIdx);
+        if (ch != null && ch.optBoolean("isCover", false)) {
+            String title = (bookTitleTxt != null && bookTitleTxt.getText() != null) ? bookTitleTxt.getText().toString() : "";
+            bookPageView.setCoverPage(null, title);
+            File f = currentFile;
+            if (f != null && f.exists()) {
+                new Thread(() -> {
+                    byte[] cb = BookParser.extractCoverBytes(f, f.getName());
+                    Bitmap bmp = null;
+                    if (cb != null && cb.length > 100) {
+                        bmp = BitmapFactory.decodeByteArray(cb, 0, cb.length);
+                    }
+                    Bitmap finalBmp = bmp;
+                    runOnUiThread(() -> {
+                        if (currentChapters != null && currentChapterIdx >= 0 && currentChapterIdx < currentChapters.length()) {
+                            JSONObject cur = currentChapters.optJSONObject(currentChapterIdx);
+                            if (cur != null && cur.optBoolean("isCover", false)) {
+                                bookPageView.setCoverPage(finalBmp, title);
+                            }
+                        }
+                    });
+                }).start();
+            }
+            return;
+        }
         bookPageView.setHtmlContent(ch != null ? ch.optString("html", "") : "", page);
     }
 

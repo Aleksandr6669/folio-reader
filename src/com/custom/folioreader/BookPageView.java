@@ -118,8 +118,27 @@ public class BookPageView extends View {
                     return null;
                 }
             };
+            coverBitmap = null;
+            coverTitle = null;
             fullText = Html.fromHtml(safeHtml, Html.FROM_HTML_MODE_LEGACY, imgGetter, null);
             paginate();
+        });
+    }
+
+    private Bitmap coverBitmap = null;
+    private String coverTitle = null;
+
+    public void setCoverPage(Bitmap bmp, String title) {
+        this.coverBitmap = bmp;
+        this.coverTitle = (title != null && !title.trim().isEmpty()) ? title.trim() : "";
+        this.fullText = "";
+        this.pages.clear();
+        this.pageLayouts.clear();
+        this.pages.add(this.coverTitle);
+        this.currentPage = 0;
+        post(() -> {
+            notifyPage();
+            invalidate();
         });
     }
 
@@ -280,6 +299,56 @@ public class BookPageView extends View {
 
     private void drawPageContent(Canvas canvas, int pageIdx, boolean withOverlay) {
         int w = getWidth(), h = getHeight();
+        if (coverTitle != null) {
+            // Full-screen Cover Page: stretched cleanly (center-crop) with book title overlaid on top
+            Paint cBg = new Paint();
+            cBg.setColor(Color.parseColor("#0E1016"));
+            canvas.drawRect(0, 0, w, h, cBg);
+            if (coverBitmap != null && !coverBitmap.isRecycled()) {
+                float bw = Math.max(1, coverBitmap.getWidth());
+                float bh = Math.max(1, coverBitmap.getHeight());
+                float scale = Math.max(w / bw, h / bh);
+                float dw = bw * scale;
+                float dh = bh * scale;
+                float left = (w - dw) / 2f;
+                float top = (h - dh) / 2f;
+                canvas.drawBitmap(coverBitmap, null, new android.graphics.RectF(left, top, left + dw, top + dh), overlayBmpPaint);
+            }
+            // Smooth dark gradient at bottom so title is crisp and readable over any cover image
+            Paint scrim = new Paint();
+            scrim.setShader(new android.graphics.LinearGradient(
+                    0, h * 0.45f, 0, h,
+                    new int[]{Color.TRANSPARENT, Color.argb(180, 10, 12, 18), Color.argb(235, 10, 12, 18)},
+                    new float[]{0f, 0.55f, 1f},
+                    android.graphics.Shader.TileMode.CLAMP));
+            canvas.drawRect(0, h * 0.45f, w, h, scrim);
+
+            if (!coverTitle.isEmpty()) {
+                TextPaint tp = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+                tp.setColor(Color.WHITE);
+                tp.setTypeface(Typeface.create(Typeface.SERIF, Typeface.BOLD));
+                tp.setTextSize(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 28f, getResources().getDisplayMetrics()));
+                tp.setShadowLayer(10f, 0f, 3f, Color.argb(200, 0, 0, 0));
+                int maxW = Math.max(100, w - padH * 2);
+                StaticLayout tl = StaticLayout.Builder
+                        .obtain(coverTitle, 0, coverTitle.length(), tp, maxW)
+                        .setAlignment(android.text.Layout.Alignment.ALIGN_CENTER)
+                        .setLineSpacing(0f, 1.2f)
+                        .build();
+                canvas.save();
+                float ty = Math.max(h * 0.15f, h - tl.getHeight() - h * 0.12f);
+                canvas.translate(padH, ty);
+                tl.draw(canvas);
+                canvas.restore();
+            }
+            if (withOverlay && overlayProvider != null) {
+                Bitmap ov = overlayProvider.getOverlayForPage(pageIdx);
+                if (ov != null && !ov.isRecycled()) {
+                    canvas.drawBitmap(ov, null, new android.graphics.Rect(0, 0, w, h), overlayBmpPaint);
+                }
+            }
+            return;
+        }
         canvas.drawRect(0, 0, w, h, bgPaint);
         if (pageIdx < 0 || pageIdx >= pageLayouts.size()) return;
         StaticLayout sl = pageLayouts.get(pageIdx);

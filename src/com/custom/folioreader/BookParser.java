@@ -45,32 +45,20 @@ public class BookParser {
         try {
             JSONArray chapters = book.optJSONArray("chapters");
             if (chapters == null) return;
-            String title = book.optString("title", "").trim();
-            if (title.isEmpty()) title = displayName.replaceFirst("\\.[^.]+$", "");
 
-            // If chapter 0 is already an image-only cover page, prepend the book title above the cover image
+            JSONObject coverCh = new JSONObject();
+            coverCh.put("title", "Обложка");
+            coverCh.put("isCover", true);
+            coverCh.put("html", "");
+
+            // If chapter 0 is already an image-only cover page, replace it with our clean full-screen cover
             if (chapters.length() > 0) {
                 JSONObject ch0 = chapters.optJSONObject(0);
                 if (ch0 != null && "Обложка".equals(ch0.optString("title"))) {
-                    String h0 = ch0.optString("html", "");
-                    if (!h0.toLowerCase().contains("<h1") && !h0.toLowerCase().contains("<h2")) {
-                        ch0.put("html", "<h2>" + escapeHtml(title) + "</h2><br>" + h0);
-                    }
+                    chapters.put(0, coverCh);
                     return;
                 }
             }
-
-            // Build a dedicated Cover / Title chapter at index 0
-            StringBuilder coverHtml = new StringBuilder();
-            coverHtml.append("<h2>").append(escapeHtml(title)).append("</h2><br>");
-            byte[] coverBytes = extractCoverBytes(file, displayName);
-            if (coverBytes != null && coverBytes.length > 100) {
-                String b64 = Base64.encodeToString(coverBytes, Base64.NO_WRAP);
-                coverHtml.append("<p><img src=\"data:image/jpeg;base64,").append(b64).append("\" /></p>");
-            }
-            JSONObject coverCh = new JSONObject();
-            coverCh.put("title", "Обложка");
-            coverCh.put("html", coverHtml.toString());
 
             JSONArray updated = new JSONArray();
             updated.put(coverCh);
@@ -398,11 +386,11 @@ public class BookParser {
                             Matcher mt = Pattern.compile("<(?:[a-zA-Z0-9_-]+:)?title[^>]*>(.*?)</(?:[a-zA-Z0-9_-]+:)?title>", Pattern.DOTALL | Pattern.CASE_INSENSITIVE).matcher(opf);
                             if (mt.find()) {
                                 String t = cleanXmlText(mt.group(1));
-                                if (!t.isEmpty()) return t;
+                                if (!t.isEmpty() && !t.matches("\\d+")) return t;
                             }
                         }
                     }
-                    // Fallback: check toc.ncx <docTitle><text>...</text></docTitle>
+                    // Fallback 1: check toc.ncx <docTitle><text>...</text></docTitle>
                     java.util.Enumeration<? extends ZipEntry> en = zf.entries();
                     while (en.hasMoreElements()) {
                         ZipEntry ze = en.nextElement();
@@ -411,9 +399,23 @@ public class BookParser {
                             Matcher mn = Pattern.compile("<docTitle[^>]*>.*?<text[^>]*>(.*?)</text>", Pattern.DOTALL | Pattern.CASE_INSENSITIVE).matcher(ncx);
                             if (mn.find()) {
                                 String t = cleanXmlText(mn.group(1));
-                                if (!t.isEmpty()) return t;
+                                if (!t.isEmpty() && !t.matches("\\d+")) return t;
                             }
                             break;
+                        }
+                    }
+                    // Fallback 2: check first XHTML/HTML entry for <h1>/<h2>
+                    java.util.Enumeration<? extends ZipEntry> en2 = zf.entries();
+                    while (en2.hasMoreElements()) {
+                        ZipEntry ze = en2.nextElement();
+                        String n = ze.getName().toLowerCase();
+                        if (!ze.isDirectory() && (n.endsWith(".xhtml") || n.endsWith(".html") || n.endsWith(".htm"))) {
+                            String html = decodeSmart(readAll(zf.getInputStream(ze)));
+                            Matcher mh = Pattern.compile("<h[12][^>]*>(.*?)</h[12]>", Pattern.DOTALL | Pattern.CASE_INSENSITIVE).matcher(html);
+                            if (mh.find()) {
+                                String t = cleanXmlText(mh.group(1));
+                                if (t.length() >= 2 && t.length() <= 120 && !t.matches("\\d+")) return t;
+                            }
                         }
                     }
                 }
@@ -438,7 +440,20 @@ public class BookParser {
                     Matcher mt = Pattern.compile("<book-title[^>]*>(.*?)</book-title>", Pattern.DOTALL | Pattern.CASE_INSENSITIVE).matcher(xml);
                     if (mt.find()) {
                         String t = cleanXmlText(mt.group(1));
-                        if (!t.isEmpty()) return t;
+                        if (!t.isEmpty() && !t.matches("\\d+")) return t;
+                    }
+                }
+            } else if (lower.endsWith(".pdf")) {
+                try (FileInputStream fis = new FileInputStream(file)) {
+                    byte[] head = new byte[Math.min(65536, (int) Math.min(file.length(), 65536))];
+                    int n = fis.read(head);
+                    if (n > 0) {
+                        String s = new String(head, 0, n, StandardCharsets.ISO_8859_1);
+                        Matcher mp = Pattern.compile("/Title\\s*\\(([^()]{2,100})\\)").matcher(s);
+                        if (mp.find()) {
+                            String t = mp.group(1).trim();
+                            if (!t.isEmpty() && !t.matches("\\d+") && t.matches("[\\p{L}\\p{N}\\p{P}\\p{Z}]+")) return t;
+                        }
                     }
                 }
             }
