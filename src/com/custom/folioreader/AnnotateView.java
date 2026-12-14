@@ -72,13 +72,14 @@ public class AnnotateView extends View {
     private Path currentPath;
 
     // Interactive finger-tracking page turn state (Reading Mode)
-    private float downX, downY;
+    private float downX, downY, curTouchY;
     private boolean draggingPage = false;
     private int dragDir = 0;
     private float dragOffset = 0f;
     private Bitmap adjacentBitmap;
     private ValueAnimator turnAnim;
     private VelocityTracker velTracker;
+    private final PageCurlHelper curlHelper = new PageCurlHelper();
 
     private final ScaleGestureDetector scaleDetector;
     private final Paint drawPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -284,38 +285,27 @@ public class AnnotateView extends View {
         if (!editMode && dragDir != 0 && dragOffset > 0f && adjacentBitmap != null) {
             int w = getWidth(), h = getHeight();
             computeFitRect(adjacentBitmap, adjRect, 1.0f, 0f, 0f);
-            float progress = Math.max(0f, Math.min(1f, dragOffset / Math.max(1, w)));
-
+            int paperBack = Color.parseColor("#E8E6E1");
             if (dragDir > 0) {
-                float edgeX = w - dragOffset;
-                canvas.drawBitmap(adjacentBitmap, null, adjRect, bmpPaint);
-                Paint dim = new Paint();
-                dim.setColor(Color.argb(Math.round(70 * (1f - progress)), 0, 0, 0));
-                canvas.drawRect(Math.max(0, edgeX), 0, w, h, dim);
-
-                canvas.save();
-                canvas.clipRect(0, 0, edgeX, h);
-                canvas.translate(-dragOffset * 0.25f, 0);
-                canvas.drawColor(Color.parseColor("#111216"));
-                drawCurrentComposite(canvas);
-                canvas.restore();
-
-                drawCurlShadow(canvas, edgeX, h);
+                curlHelper.drawCurl(canvas, w, h, 1, dragOffset, curTouchY, paperBack,
+                        c -> {
+                            c.drawColor(Color.parseColor("#111216"));
+                            c.drawBitmap(adjacentBitmap, null, adjRect, bmpPaint);
+                        },
+                        c -> {
+                            c.drawColor(Color.parseColor("#111216"));
+                            drawCurrentComposite(c);
+                        });
             } else {
-                float edgeX = dragOffset;
-                drawCurrentComposite(canvas);
-                Paint dim = new Paint();
-                dim.setColor(Color.argb(Math.round(70 * progress), 0, 0, 0));
-                canvas.drawRect(Math.max(0, edgeX), 0, w, h, dim);
-
-                canvas.save();
-                canvas.clipRect(0, 0, edgeX, h);
-                canvas.translate(-(w - edgeX) * 0.25f, 0);
-                canvas.drawColor(Color.parseColor("#111216"));
-                canvas.drawBitmap(adjacentBitmap, null, adjRect, bmpPaint);
-                canvas.restore();
-
-                drawCurlShadow(canvas, edgeX, h);
+                curlHelper.drawCurl(canvas, w, h, -1, dragOffset, curTouchY, paperBack,
+                        c -> {
+                            c.drawColor(Color.parseColor("#111216"));
+                            drawCurrentComposite(c);
+                        },
+                        c -> {
+                            c.drawColor(Color.parseColor("#111216"));
+                            c.drawBitmap(adjacentBitmap, null, adjRect, bmpPaint);
+                        });
             }
             return;
         }
@@ -346,6 +336,7 @@ public class AnnotateView extends View {
         }
         dragDir = dir;
         dragOffset = 0f;
+        curTouchY = getHeight() * 0.72f;
         animateTurn(true);
     }
 
@@ -423,6 +414,7 @@ public class AnnotateView extends View {
             if (masked == MotionEvent.ACTION_DOWN) {
                 if (turnAnim != null && turnAnim.isRunning()) turnAnim.cancel();
                 downX = vx; downY = vy;
+                curTouchY = vy;
                 lastTouchX = vx; lastTouchY = vy;
                 draggingPage = false;
                 dragDir = 0;
@@ -433,6 +425,7 @@ public class AnnotateView extends View {
                 return true;
             } else if (masked == MotionEvent.ACTION_MOVE) {
                 if (velTracker != null) velTracker.addMovement(e);
+                curTouchY = vy;
                 if (zoom > 1.05f) {
                     panX += (vx - lastTouchX);
                     panY += (vy - lastTouchY);
@@ -441,8 +434,7 @@ public class AnnotateView extends View {
                     return true;
                 }
                 float dx = vx - downX;
-                float dy = vy - downY;
-                if (!draggingPage && Math.abs(dx) > 14 && Math.abs(dx) > Math.abs(dy) && pageListener != null) {
+                if (!draggingPage && Math.abs(dx) > 12 && pageListener != null) {
                     int wantDir = dx < 0 ? 1 : -1;
                     if (pageListener.canFlip(wantDir)) {
                         draggingPage = true;

@@ -26,9 +26,10 @@ import android.view.ViewGroup;
 import android.widget.BaseAdapter;
 import android.widget.Button;
 import android.widget.FrameLayout;
+import android.widget.GridView;
 import android.widget.HorizontalScrollView;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.ListView;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -44,7 +45,9 @@ import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 public class MainActivity extends Activity {
     private static final int REQ_OPEN_FILE = 1001;
@@ -56,24 +59,26 @@ public class MainActivity extends Activity {
     private FrameLayout bookView;
     private FrameLayout canvasView;
 
-    // Library
-    private ListView libList;
+    // Library (Apple Books Cover Grid)
+    private GridView libGrid;
     private TextView emptyView;
     private String libFilter = "all";
     private final List<DocItem> visibleDocs = new ArrayList<>();
+    private final Map<String, Bitmap> thumbCache = new HashMap<>();
     private LibraryAdapter libAdapter;
 
     // Book Reader
     private BookPageView bookPageView;
-    private LinearLayout bookTopBar, bookBotBar;
+    private HorizontalScrollView bookTopBar;
+    private LinearLayout bookBotBar;
     private TextView bookTitleTxt, bookPageLbl;
     private JSONArray currentChapters;
     private int currentChapterIdx = 0;
 
     // PDF / Image Reader & Annotator
     private AnnotateView annotateView;
-    private LinearLayout canvasTopPill, canvasEditTopPill, canvasReadBotPill;
-    private HorizontalScrollView canvasBotDock;
+    private HorizontalScrollView canvasTopPill, canvasEditTopPill, canvasBotDock;
+    private LinearLayout canvasReadBotPill;
     private TextView canvasTitleTxt, pdfPageLbl;
     private final List<Button> toolButtons = new ArrayList<>();
     private final float[] SIZES = {1.5f, 3f, 5f, 8f, 13f};
@@ -227,16 +232,19 @@ public class MainActivity extends Activity {
         filterScroll.addView(filters);
         libraryView.addView(filterScroll);
 
-        // Numbered List
-        libList = new ListView(this);
-        libList.setDivider(null);
-        libList.setDividerHeight(dp(8));
-        libList.setPadding(dp(20), dp(4), dp(20), dp(24));
-        libList.setClipToPadding(false);
+        // Responsive Apple Books Cover Grid (2 cols on phone, 4-5 cols on tablet)
+        libGrid = new GridView(this);
+        libGrid.setNumColumns(GridView.AUTO_FIT);
+        libGrid.setColumnWidth(dp(146));
+        libGrid.setHorizontalSpacing(dp(14));
+        libGrid.setVerticalSpacing(dp(18));
+        libGrid.setStretchMode(GridView.STRETCH_COLUMN_WIDTH);
+        libGrid.setPadding(dp(16), dp(6), dp(16), dp(24));
+        libGrid.setClipToPadding(false);
         libAdapter = new LibraryAdapter();
-        libList.setAdapter(libAdapter);
-        libList.setOnItemClickListener((p, v, pos, id) -> openDocItem(visibleDocs.get(pos)));
-        libList.setOnItemLongClickListener((p, v, pos, id) -> {
+        libGrid.setAdapter(libAdapter);
+        libGrid.setOnItemClickListener((p, v, pos, id) -> openDocItem(visibleDocs.get(pos)));
+        libGrid.setOnItemLongClickListener((p, v, pos, id) -> {
             DocItem item = visibleDocs.get(pos);
             new AlertDialog.Builder(this)
                     .setTitle(item.name)
@@ -249,7 +257,7 @@ public class MainActivity extends Activity {
                     .show();
             return true;
         });
-        libraryView.addView(libList, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        libraryView.addView(libGrid, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         emptyView = new TextView(this);
         emptyView.setText("Библиотека пуста\nНажмите «+ Открыть файл», чтобы добавить книгу, PDF или фото");
@@ -261,6 +269,135 @@ public class MainActivity extends Activity {
         libraryView.addView(emptyView);
     }
 
+    private File thumbDir() { File d = new File(getCacheDir(), "thumbs"); if (!d.exists()) d.mkdirs(); return d; }
+
+    private void loadCoverAsync(DocItem item, ImageView iv) {
+        iv.setTag(item.fileName);
+        Bitmap cached = thumbCache.get(item.fileName);
+        if (cached != null && !cached.isRecycled()) {
+            iv.setImageBitmap(cached);
+            return;
+        }
+        iv.setImageBitmap(null);
+        new Thread(() -> {
+            Bitmap bmp = getOrBuildCover(item);
+            if (bmp != null) {
+                thumbCache.put(item.fileName, bmp);
+                runOnUiThread(() -> {
+                    if (item.fileName.equals(iv.getTag())) iv.setImageBitmap(bmp);
+                });
+            }
+        }).start();
+    }
+
+    private Bitmap getOrBuildCover(DocItem item) {
+        File tf = new File(thumbDir(), md5Short(item.fileName) + ".jpg");
+        if (tf.exists()) {
+            Bitmap b = BitmapFactory.decodeFile(tf.getAbsolutePath());
+            if (b != null) return b;
+        }
+        File src = new File(libDir(), item.fileName);
+        if (!src.exists()) return null;
+        Bitmap out = null;
+        try {
+            if ("image".equals(item.kind)) {
+                out = decodeSampledBitmap(src, 360);
+            } else if ("pdf".equals(item.kind)) {
+                ParcelFileDescriptor pfd = ParcelFileDescriptor.open(src, ParcelFileDescriptor.MODE_READ_ONLY);
+                PdfRenderer pr = new PdfRenderer(pfd);
+                if (pr.getPageCount() > 0) {
+                    PdfRenderer.Page pg = pr.openPage(0);
+                    float sc = 300f / Math.max(1, pg.getWidth());
+                    out = Bitmap.createBitmap(Math.max(1, Math.round(pg.getWidth() * sc)),
+                            Math.max(1, Math.round(pg.getHeight() * sc)), Bitmap.Config.ARGB_8888);
+                    out.eraseColor(Color.WHITE);
+                    pg.render(out, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
+                    pg.close();
+                }
+                pr.close();
+                pfd.close();
+            } else {
+                out = renderBookCoverBitmap(src, item.name);
+            }
+            if (out != null) {
+                try (FileOutputStream fos = new FileOutputStream(tf)) {
+                    out.compress(Bitmap.CompressFormat.JPEG, 85, fos);
+                }
+            }
+        } catch (Exception ignored) {}
+        return out;
+    }
+
+    private Bitmap renderBookCoverBitmap(File src, String name) {
+        int w = 300, h = 420;
+        Bitmap bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(bmp);
+        int[][] palettes = {
+                {Color.parseColor("#1E3A5F"), Color.parseColor("#0F172A")},
+                {Color.parseColor("#5B2135"), Color.parseColor("#2A0E18")},
+                {Color.parseColor("#1F4E3D"), Color.parseColor("#0D261D")},
+                {Color.parseColor("#4A3525"), Color.parseColor("#241911")},
+                {Color.parseColor("#312E6B"), Color.parseColor("#161436")}
+        };
+        int[] pal = palettes[Math.abs(name.hashCode()) % palettes.length];
+        Paint bg = new Paint(Paint.ANTI_ALIAS_FLAG);
+        bg.setShader(new android.graphics.LinearGradient(0, 0, w, h, pal[0], pal[1], android.graphics.Shader.TileMode.CLAMP));
+        c.drawRect(0, 0, w, h, bg);
+
+        // Book spine crease on left
+        Paint spine = new Paint();
+        spine.setColor(Color.argb(65, 0, 0, 0));
+        c.drawRect(0, 0, 18, h, spine);
+        spine.setColor(Color.argb(40, 255, 255, 255));
+        c.drawRect(18, 0, 22, h, spine);
+
+        // Title
+        String title = name.replaceFirst("\\.[^.]+$", "");
+        android.text.TextPaint tp = new android.text.TextPaint(Paint.ANTI_ALIAS_FLAG);
+        tp.setColor(Color.parseColor("#F8F3E6"));
+        tp.setTextSize(26f);
+        tp.setTypeface(Typeface.create(Typeface.SERIF, Typeface.BOLD));
+        android.text.StaticLayout tl = android.text.StaticLayout.Builder
+                .obtain(title, 0, Math.min(title.length(), 48), tp, w - 52)
+                .setMaxLines(3).build();
+        c.save();
+        c.translate(32, 34);
+        tl.draw(c);
+        c.restore();
+
+        // Divider line
+        Paint line = new Paint();
+        line.setColor(Color.argb(90, 248, 243, 230));
+        c.drawRect(32, 148, w - 24, 150, line);
+
+        // Real opening text snippet from the book
+        String snippet = "";
+        try {
+            JSONObject book = BookParser.parseBook(src, name);
+            JSONArray chs = book.optJSONArray("chapters");
+            if (chs != null && chs.length() > 0) {
+                String html = chs.getJSONObject(0).optString("html", "");
+                snippet = android.text.Html.fromHtml(html, android.text.Html.FROM_HTML_MODE_LEGACY)
+                        .toString().replaceAll("\\s+", " ").trim();
+                if (snippet.length() > 160) snippet = snippet.substring(0, 160) + "…";
+            }
+        } catch (Exception ignored) {}
+        if (!snippet.isEmpty()) {
+            android.text.TextPaint sp = new android.text.TextPaint(Paint.ANTI_ALIAS_FLAG);
+            sp.setColor(Color.argb(185, 248, 243, 230));
+            sp.setTextSize(15f);
+            sp.setTypeface(Typeface.SERIF);
+            android.text.StaticLayout sl = android.text.StaticLayout.Builder
+                    .obtain(snippet, 0, snippet.length(), sp, w - 52)
+                    .setLineSpacing(0f, 1.3f).setMaxLines(8).build();
+            c.save();
+            c.translate(32, 166);
+            sl.draw(c);
+            c.restore();
+        }
+        return bmp;
+    }
+
     private class LibraryAdapter extends BaseAdapter {
         @Override public int getCount() { return visibleDocs.size(); }
         @Override public Object getItem(int i) { return visibleDocs.get(i); }
@@ -269,63 +406,50 @@ public class MainActivity extends Activity {
         @Override
         public View getView(int pos, View convertView, ViewGroup parent) {
             DocItem item = visibleDocs.get(pos);
-            LinearLayout row = new LinearLayout(MainActivity.this);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(dp(16), dp(14), dp(16), dp(14));
-            row.setBackground(pillBg(Color.parseColor("#1A1C23"), 16, Color.argb(20, 255, 255, 255)));
+            LinearLayout card = new LinearLayout(MainActivity.this);
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setPadding(dp(4), dp(4), dp(4), dp(6));
 
-            // Number (1., 2., 3. ...)
-            TextView num = new TextView(MainActivity.this);
-            num.setText((pos + 1) + ".");
-            num.setTextColor(Color.parseColor("#8E8E93"));
-            num.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f);
-            num.setTypeface(Typeface.DEFAULT_BOLD);
-            num.setMinWidth(dp(30));
-            row.addView(num);
+            // Book cover frame
+            FrameLayout coverBox = new FrameLayout(MainActivity.this);
+            coverBox.setBackground(pillBg(Color.parseColor("#1E2028"), 10, Color.argb(35, 255, 255, 255)));
+            coverBox.setClipToOutline(true);
+            coverBox.setElevation(dp(6));
 
-            // Mini book cover badge
+            ImageView iv = new ImageView(MainActivity.this);
+            iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            coverBox.addView(iv, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            loadCoverAsync(item, iv);
+
             String ext = item.name.contains(".")
                     ? item.name.substring(item.name.lastIndexOf('.') + 1).toUpperCase()
                     : item.kind.toUpperCase();
             if (ext.length() > 4) ext = ext.substring(0, 4);
             int badgeCol = "pdf".equals(item.kind) ? Color.parseColor("#DC2626")
                     : ("image".equals(item.kind) ? Color.parseColor("#0D9488") : Color.parseColor("#4F46E5"));
-            TextView cover = new TextView(MainActivity.this);
-            cover.setText(ext);
-            cover.setTextColor(Color.WHITE);
-            cover.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
-            cover.setTypeface(Typeface.DEFAULT_BOLD);
-            cover.setGravity(Gravity.CENTER);
-            cover.setBackground(pillBg(badgeCol, 8, 0));
-            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(dp(44), dp(56));
-            clp.rightMargin = dp(14);
-            row.addView(cover, clp);
+            TextView badge = new TextView(MainActivity.this);
+            badge.setText(ext);
+            badge.setTextColor(Color.WHITE);
+            badge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f);
+            badge.setTypeface(Typeface.DEFAULT_BOLD);
+            badge.setPadding(dp(6), dp(2), dp(6), dp(2));
+            badge.setBackground(pillBg(badgeCol, 6, 0));
+            FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.END);
+            blp.setMargins(0, 0, dp(6), dp(6));
+            coverBox.addView(badge, blp);
 
-            // Title & meta
-            LinearLayout info = new LinearLayout(MainActivity.this);
-            info.setOrientation(LinearLayout.VERTICAL);
+            card.addView(coverBox, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(192)));
+
             TextView tvName = new TextView(MainActivity.this);
-            tvName.setText(item.name);
+            tvName.setText(item.name.replaceFirst("\\.[^.]+$", ""));
             tvName.setTextColor(Color.WHITE);
-            tvName.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f);
+            tvName.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
             tvName.setTypeface(Typeface.DEFAULT_BOLD);
-            tvName.setSingleLine(true);
-            info.addView(tvName);
+            tvName.setMaxLines(2);
+            tvName.setPadding(dp(2), dp(8), dp(2), 0);
+            card.addView(tvName);
 
-            TextView tvMeta = new TextView(MainActivity.this);
-            tvMeta.setText(ext + " · " + item.sizeKb + " КБ");
-            tvMeta.setTextColor(Color.parseColor("#8E8E93"));
-            tvMeta.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
-            info.addView(tvMeta);
-            row.addView(info, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-            TextView chev = new TextView(MainActivity.this);
-            chev.setText("›");
-            chev.setTextColor(Color.parseColor("#636366"));
-            chev.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24f);
-            row.addView(chev);
-            return row;
+            return card;
         }
     }
 
@@ -351,45 +475,50 @@ public class MainActivity extends Activity {
         });
         bookView.addView(bookPageView, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        // Floating Top Bar
-        bookTopBar = new LinearLayout(this);
-        bookTopBar.setOrientation(LinearLayout.HORIZONTAL);
-        bookTopBar.setGravity(Gravity.CENTER_VERTICAL);
-        bookTopBar.setBackgroundColor(Color.argb(235, 20, 22, 28));
-        bookTopBar.setPadding(dp(16), dp(12), dp(16), dp(12));
+        // Floating Top Bar (adaptive horizontally scrollable for phone & tablet)
+        bookTopBar = new HorizontalScrollView(this);
+        bookTopBar.setHorizontalScrollBarEnabled(false);
+        bookTopBar.setBackgroundColor(Color.argb(238, 20, 22, 28));
+        bookTopBar.setPadding(dp(8), dp(26), dp(8), dp(10));
 
-        Button back = makeBtn("← Библиотека", Color.parseColor("#2A2D38"), Color.WHITE);
+        LinearLayout bookTopRow = new LinearLayout(this);
+        bookTopRow.setOrientation(LinearLayout.HORIZONTAL);
+        bookTopRow.setGravity(Gravity.CENTER_VERTICAL);
+
+        Button back = makeBtn("←", Color.parseColor("#2A2D38"), Color.WHITE);
         back.setOnClickListener(v -> showScreen(0));
-        bookTopBar.addView(back);
+        bookTopRow.addView(back);
 
         bookTitleTxt = new TextView(this);
         bookTitleTxt.setTextColor(Color.WHITE);
-        bookTitleTxt.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f);
+        bookTitleTxt.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
         bookTitleTxt.setTypeface(Typeface.DEFAULT_BOLD);
         bookTitleTxt.setSingleLine(true);
-        bookTitleTxt.setPadding(dp(14), 0, dp(14), 0);
-        bookTopBar.addView(bookTitleTxt, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        bookTitleTxt.setMaxWidth(dp(160));
+        bookTitleTxt.setPadding(dp(10), 0, dp(10), 0);
+        bookTopRow.addView(bookTitleTxt);
 
-        Button tocBtn = makeBtn("Оглавление", Color.parseColor("#2A2D38"), Color.WHITE);
+        Button tocBtn = makeBtn("Главы", Color.parseColor("#2A2D38"), Color.WHITE);
         tocBtn.setOnClickListener(v -> showTocDialog());
-        bookTopBar.addView(tocBtn);
+        bookTopRow.addView(tocBtn);
 
         Button fm = makeBtn("A−", Color.parseColor("#2A2D38"), Color.WHITE);
         fm.setOnClickListener(v -> bookPageView.changeFontSize(-2f));
-        bookTopBar.addView(fm);
+        bookTopRow.addView(fm);
 
         Button fp = makeBtn("A+", Color.parseColor("#2A2D38"), Color.WHITE);
         fp.setOnClickListener(v -> bookPageView.changeFontSize(2f));
-        bookTopBar.addView(fp);
+        bookTopRow.addView(fp);
 
         Button themeBtn = makeBtn("Бумага", Color.parseColor("#2A2D38"), Color.WHITE);
         themeBtn.setOnClickListener(v -> themeBtn.setText(bookPageView.cycleTheme()));
-        bookTopBar.addView(themeBtn);
+        bookTopRow.addView(themeBtn);
 
         Button shotBtn = makeBtn("📷", Color.parseColor("#2A2D38"), Color.WHITE);
         shotBtn.setOnClickListener(v -> exportScreenshot(bookPageView.captureScreenshot()));
-        bookTopBar.addView(shotBtn);
+        bookTopRow.addView(shotBtn);
 
+        bookTopBar.addView(bookTopRow);
         bookTopBar.setVisibility(View.GONE);
         bookView.addView(bookTopBar, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP));
 
@@ -478,47 +607,58 @@ public class MainActivity extends Activity {
         canvasView.addView(annotateView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        // Reading Mode Top HUD (hidden by default until tapped)
-        canvasTopPill = new LinearLayout(this);
-        canvasTopPill.setOrientation(LinearLayout.HORIZONTAL);
-        canvasTopPill.setGravity(Gravity.CENTER_VERTICAL);
-        canvasTopPill.setBackground(pillBg(Color.argb(235, 24, 26, 32), 20, Color.argb(35, 255, 255, 255)));
-        canvasTopPill.setPadding(dp(10), dp(6), dp(10), dp(6));
+        // Reading Mode Top HUD (adaptive horizontally scrollable, hidden by default until tapped)
+        canvasTopPill = new HorizontalScrollView(this);
+        canvasTopPill.setHorizontalScrollBarEnabled(false);
+        canvasTopPill.setBackground(pillBg(Color.argb(238, 24, 26, 32), 20, Color.argb(35, 255, 255, 255)));
+        canvasTopPill.setClipToOutline(true);
         canvasTopPill.setElevation(dp(8));
 
-        Button back = makeBtn("← Библиотека", Color.parseColor("#2A2D38"), Color.WHITE);
+        LinearLayout readTopRow = new LinearLayout(this);
+        readTopRow.setOrientation(LinearLayout.HORIZONTAL);
+        readTopRow.setGravity(Gravity.CENTER_VERTICAL);
+        readTopRow.setPadding(dp(8), dp(6), dp(8), dp(6));
+
+        Button back = makeBtn("←", Color.parseColor("#2A2D38"), Color.WHITE);
+        LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        bLp.rightMargin = dp(6);
+        back.setLayoutParams(bLp);
         back.setOnClickListener(v -> { saveCurrentOverlay(); showScreen(0); });
-        canvasTopPill.addView(back);
+        readTopRow.addView(back);
 
-        canvasTitleTxt = new TextView(this);
-        canvasTitleTxt.setTextColor(Color.WHITE);
-        canvasTitleTxt.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
-        canvasTitleTxt.setTypeface(Typeface.DEFAULT_BOLD);
-        canvasTitleTxt.setSingleLine(true);
-        canvasTitleTxt.setPadding(dp(10), 0, dp(10), 0);
-        canvasTopPill.addView(canvasTitleTxt, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-        Button editBtn = makeBtn("✏️ Редактировать", Color.parseColor("#007AFF"), Color.WHITE);
+        Button editBtn = makeBtn("✏️ Ред.", Color.parseColor("#007AFF"), Color.WHITE);
         LinearLayout.LayoutParams editLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         editLp.rightMargin = dp(6);
         editBtn.setLayoutParams(editLp);
         editBtn.setOnClickListener(v -> setCanvasEditMode(true));
-        canvasTopPill.addView(editBtn);
+        readTopRow.addView(editBtn);
 
         Button shotBtn = makeBtn("📷", Color.parseColor("#2A2D38"), Color.WHITE);
         LinearLayout.LayoutParams shotLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         shotLp.rightMargin = dp(6);
         shotBtn.setLayoutParams(shotLp);
         shotBtn.setOnClickListener(v -> exportScreenshot(annotateView.captureScreenshot()));
-        canvasTopPill.addView(shotBtn);
+        readTopRow.addView(shotBtn);
 
         Button saveReadBtn = makeBtn("💾", Color.parseColor("#2A2D38"), Color.WHITE);
+        LinearLayout.LayoutParams srLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        srLp.rightMargin = dp(8);
+        saveReadBtn.setLayoutParams(srLp);
         saveReadBtn.setOnClickListener(v -> showSaveDialog());
-        canvasTopPill.addView(saveReadBtn);
+        readTopRow.addView(saveReadBtn);
 
+        canvasTitleTxt = new TextView(this);
+        canvasTitleTxt.setTextColor(Color.WHITE);
+        canvasTitleTxt.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+        canvasTitleTxt.setTypeface(Typeface.DEFAULT_BOLD);
+        canvasTitleTxt.setSingleLine(true);
+        canvasTitleTxt.setPadding(dp(4), 0, dp(8), 0);
+        readTopRow.addView(canvasTitleTxt);
+
+        canvasTopPill.addView(readTopRow);
         FrameLayout.LayoutParams topLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP);
-        topLp.setMargins(dp(12), dp(12), dp(12), 0);
+        topLp.setMargins(dp(10), dp(28), dp(10), 0);
         canvasTopPill.setVisibility(View.GONE);
         canvasView.addView(canvasTopPill, topLp);
 
@@ -538,7 +678,7 @@ public class MainActivity extends Activity {
         pdfPageLbl.setTextColor(Color.WHITE);
         pdfPageLbl.setGravity(Gravity.CENTER);
         pdfPageLbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
-        pdfPageLbl.setPadding(dp(14), 0, dp(14), 0);
+        pdfPageLbl.setPadding(dp(10), 0, dp(10), 0);
         canvasReadBotPill.addView(pdfPageLbl, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         Button pNext = makeBtn("Вперёд ›", Color.parseColor("#2A2D38"), Color.WHITE);
@@ -547,49 +687,68 @@ public class MainActivity extends Activity {
 
         FrameLayout.LayoutParams readBotLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
-        readBotLp.setMargins(dp(24), 0, dp(24), dp(14));
+        readBotLp.setMargins(dp(16), 0, dp(16), dp(14));
         canvasReadBotPill.setVisibility(View.GONE);
         canvasView.addView(canvasReadBotPill, readBotLp);
 
-        // Edit Mode Top Bar (shown ONLY in Edit Mode)
-        canvasEditTopPill = new LinearLayout(this);
-        canvasEditTopPill.setOrientation(LinearLayout.HORIZONTAL);
-        canvasEditTopPill.setGravity(Gravity.CENTER_VERTICAL);
+        // Edit Mode Top Bar (adaptive horizontally scrollable, shown ONLY in Edit Mode)
+        canvasEditTopPill = new HorizontalScrollView(this);
+        canvasEditTopPill.setHorizontalScrollBarEnabled(false);
         canvasEditTopPill.setBackground(pillBg(Color.argb(238, 255, 255, 255), 22, Color.argb(35, 0, 0, 0)));
-        canvasEditTopPill.setPadding(dp(10), dp(6), dp(10), dp(6));
+        canvasEditTopPill.setClipToOutline(true);
         canvasEditTopPill.setElevation(dp(8));
 
+        LinearLayout editTopRow = new LinearLayout(this);
+        editTopRow.setOrientation(LinearLayout.HORIZONTAL);
+        editTopRow.setGravity(Gravity.CENTER_VERTICAL);
+        editTopRow.setPadding(dp(8), dp(6), dp(8), dp(6));
+
         Button doneBtn = makeBtn("✓ Готово", Color.parseColor("#16A34A"), Color.WHITE);
+        LinearLayout.LayoutParams dLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        dLp.rightMargin = dp(6);
+        doneBtn.setLayoutParams(dLp);
         doneBtn.setOnClickListener(v -> {
             saveCurrentOverlay();
             setCanvasEditMode(false);
         });
-        canvasEditTopPill.addView(doneBtn);
-
-        View spacer = new View(this);
-        canvasEditTopPill.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
-
-        Button zm = makeBtn("−", Color.parseColor("#F2F2F7"), Color.parseColor("#1C1C1E"));
-        zm.setOnClickListener(v -> annotateView.setZoom(annotateView.getZoom() - 0.25f));
-        canvasEditTopPill.addView(zm);
-        Button zp = makeBtn("+", Color.parseColor("#F2F2F7"), Color.parseColor("#1C1C1E"));
-        zp.setOnClickListener(v -> annotateView.setZoom(annotateView.getZoom() + 0.25f));
-        canvasEditTopPill.addView(zp);
+        editTopRow.addView(doneBtn);
 
         Button undoBtn = makeBtn("↩", Color.parseColor("#F2F2F7"), Color.parseColor("#1C1C1E"));
+        LinearLayout.LayoutParams uLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        uLp.rightMargin = dp(4);
+        undoBtn.setLayoutParams(uLp);
         undoBtn.setOnClickListener(v -> annotateView.undo());
-        canvasEditTopPill.addView(undoBtn);
+        editTopRow.addView(undoBtn);
+
         Button redoBtn = makeBtn("↪", Color.parseColor("#F2F2F7"), Color.parseColor("#1C1C1E"));
+        LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rLp.rightMargin = dp(4);
+        redoBtn.setLayoutParams(rLp);
         redoBtn.setOnClickListener(v -> annotateView.redo());
-        canvasEditTopPill.addView(redoBtn);
+        editTopRow.addView(redoBtn);
 
-        Button saveEditBtn = makeBtn("Сохранить", Color.parseColor("#007AFF"), Color.WHITE);
+        Button zm = makeBtn("−", Color.parseColor("#F2F2F7"), Color.parseColor("#1C1C1E"));
+        LinearLayout.LayoutParams zmLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        zmLp.rightMargin = dp(4);
+        zm.setLayoutParams(zmLp);
+        zm.setOnClickListener(v -> annotateView.setZoom(annotateView.getZoom() - 0.25f));
+        editTopRow.addView(zm);
+
+        Button zp = makeBtn("+", Color.parseColor("#F2F2F7"), Color.parseColor("#1C1C1E"));
+        LinearLayout.LayoutParams zpLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        zpLp.rightMargin = dp(6);
+        zp.setLayoutParams(zpLp);
+        zp.setOnClickListener(v -> annotateView.setZoom(annotateView.getZoom() + 0.25f));
+        editTopRow.addView(zp);
+
+        Button saveEditBtn = makeBtn("💾 Сохранить", Color.parseColor("#007AFF"), Color.WHITE);
         saveEditBtn.setOnClickListener(v -> showSaveDialog());
-        canvasEditTopPill.addView(saveEditBtn);
+        editTopRow.addView(saveEditBtn);
 
+        canvasEditTopPill.addView(editTopRow);
         FrameLayout.LayoutParams editTopLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP);
-        editTopLp.setMargins(dp(12), dp(12), dp(12), 0);
+        editTopLp.setMargins(dp(10), dp(28), dp(10), 0);
         canvasEditTopPill.setVisibility(View.GONE);
         canvasView.addView(canvasEditTopPill, editTopLp);
 
@@ -762,7 +921,7 @@ public class MainActivity extends Activity {
         }
         libAdapter.notifyDataSetChanged();
         emptyView.setVisibility(visibleDocs.isEmpty() ? View.VISIBLE : View.GONE);
-        libList.setVisibility(visibleDocs.isEmpty() ? View.GONE : View.VISIBLE);
+        libGrid.setVisibility(visibleDocs.isEmpty() ? View.GONE : View.VISIBLE);
     }
 
     private void openDocItem(DocItem item) {

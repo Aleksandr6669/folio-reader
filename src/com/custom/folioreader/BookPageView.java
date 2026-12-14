@@ -47,12 +47,13 @@ public class BookPageView extends View {
     private int padH = 68, padTop = 60, padBot = 76;
 
     // Interactive finger-tracking page turn state
-    private float downX, downY;
+    private float downX, downY, curTouchY;
     private boolean dragging = false;
     private int dragDir = 0; // +1 = turning to next page (dragging left), -1 = turning to prev page (dragging right)
     private float dragOffset = 0f; // 0..width (progress of turn)
     private ValueAnimator turnAnim;
     private VelocityTracker velTracker;
+    private final PageCurlHelper curlHelper = new PageCurlHelper();
 
     public BookPageView(Context ctx) {
         super(ctx);
@@ -198,60 +199,16 @@ public class BookPageView extends View {
         }
 
         if (dragDir > 0 && currentPage + 1 < pages.size()) {
-            // Turning to NEXT page: next page is underneath, current page slides/curls left
-            float edgeX = w - dragOffset;
-            drawPageContent(canvas, currentPage + 1);
-
-            // Dim underneath page slightly based on progress
-            float progress = Math.max(0f, Math.min(1f, dragOffset / w));
-            Paint dim = new Paint();
-            dim.setColor(Color.argb(Math.round(55 * (1f - progress)), 0, 0, 0));
-            canvas.drawRect(Math.max(0, edgeX), 0, w, h, dim);
-
-            // Draw current page clipped to [0..edgeX] shifted slightly left
-            canvas.save();
-            canvas.clipRect(0, 0, edgeX, h);
-            canvas.translate(-dragOffset * 0.25f, 0);
-            drawPageContent(canvas, currentPage);
-            canvas.restore();
-
-            drawCurlShadow(canvas, edgeX, h);
+            curlHelper.drawCurl(canvas, w, h, 1, dragOffset, curTouchY, bgColor,
+                    c -> drawPageContent(c, currentPage + 1),
+                    c -> drawPageContent(c, currentPage));
         } else if (dragDir < 0 && currentPage - 1 >= 0) {
-            // Turning to PREV page: current page is underneath, prev page slides/curls in from left
-            float edgeX = dragOffset;
-            drawPageContent(canvas, currentPage);
-
-            float progress = Math.max(0f, Math.min(1f, dragOffset / w));
-            Paint dim = new Paint();
-            dim.setColor(Color.argb(Math.round(55 * progress), 0, 0, 0));
-            canvas.drawRect(Math.max(0, edgeX), 0, w, h, dim);
-
-            canvas.save();
-            canvas.clipRect(0, 0, edgeX, h);
-            canvas.translate(-(w - edgeX) * 0.25f, 0);
-            drawPageContent(canvas, currentPage - 1);
-            canvas.restore();
-
-            drawCurlShadow(canvas, edgeX, h);
+            curlHelper.drawCurl(canvas, w, h, -1, dragOffset, curTouchY, bgColor,
+                    c -> drawPageContent(c, currentPage),
+                    c -> drawPageContent(c, currentPage - 1));
         } else {
             drawPageContent(canvas, currentPage);
         }
-    }
-
-    private void drawCurlShadow(Canvas canvas, float edgeX, int h) {
-        float shadowW = Math.max(24f, getWidth() * 0.055f);
-        // Drop shadow to the right of the turning page edge
-        shadowPaint.setShader(new LinearGradient(
-                edgeX, 0, edgeX + shadowW, 0,
-                Color.argb(115, 0, 0, 0), Color.TRANSPARENT, Shader.TileMode.CLAMP));
-        canvas.drawRect(edgeX, 0, edgeX + shadowW, h, shadowPaint);
-
-        // Subtle paper curl highlight just to the left of the edge
-        float curlW = Math.max(12f, getWidth() * 0.025f);
-        edgePaint.setShader(new LinearGradient(
-                edgeX - curlW, 0, edgeX, 0,
-                Color.TRANSPARENT, Color.argb(40, 0, 0, 0), Shader.TileMode.CLAMP));
-        canvas.drawRect(edgeX - curlW, 0, edgeX, h, edgePaint);
     }
 
     public void flipPage(int dir) {
@@ -260,6 +217,7 @@ public class BookPageView extends View {
         if (turnAnim != null && turnAnim.isRunning()) turnAnim.cancel();
         dragDir = dir;
         dragOffset = 0f;
+        curTouchY = getHeight() * 0.72f;
         animateTurn(true);
     }
 
@@ -297,6 +255,7 @@ public class BookPageView extends View {
             if (turnAnim != null && turnAnim.isRunning()) turnAnim.cancel();
             downX = e.getX();
             downY = e.getY();
+            curTouchY = downY;
             dragging = false;
             dragDir = 0;
             dragOffset = 0f;
@@ -308,7 +267,8 @@ public class BookPageView extends View {
             if (velTracker != null) velTracker.addMovement(e);
             float dx = e.getX() - downX;
             float dy = e.getY() - downY;
-            if (!dragging && Math.abs(dx) > 14 && Math.abs(dx) > Math.abs(dy)) {
+            curTouchY = e.getY();
+            if (!dragging && Math.abs(dx) > 12) {
                 if (dx < 0 && currentPage + 1 < pages.size()) {
                     dragging = true;
                     dragDir = 1;
