@@ -114,7 +114,7 @@ public class VoiceService extends Service {
 
         b.setSmallIcon(android.R.drawable.ic_lock_silent_mode_off)
                 .setContentTitle(curTitle)
-                .setContentText(curSubtitle.isEmpty() ? (curPlaying ? "Озвучка..." : "Пауза") : curSubtitle)
+                .setContentText(curSubtitle.isEmpty() ? (curPlaying ? "Чтение..." : "Пауза") : curSubtitle)
                 .setContentIntent(contentPi)
                 .setOngoing(curPlaying)
                 .addAction(android.R.drawable.ic_media_previous, "‹ Назад", actionPi(ACTION_PREV, 1))

@@ -122,7 +122,7 @@ public class MainActivity extends Activity {
             @Override
             public void onStateChanged(boolean playing) {
                 if (bookVoiceBtn != null) {
-                    bookVoiceBtn.setText(playing ? tr("⏸ Пауза", "⏸ Pause") : tr("▶ Озвучка", "▶ Voice"));
+                    bookVoiceBtn.setText(playing ? tr("⏸ Пауза", "⏸ Pause") : tr("▶ Чтение", "▶ Voice"));
                     bookVoiceBtn.setBackground(pillBg(playing ? Color.WHITE : Color.parseColor("#22252C"), 12, Color.argb(40, 255, 255, 255)));
                     bookVoiceBtn.setTextColor(playing ? Color.parseColor("#0E0F12") : Color.WHITE);
                 }
@@ -618,7 +618,7 @@ public class MainActivity extends Activity {
         tocBtn.setOnClickListener(v -> showTocDialog());
         bookTopRow.addView(tocBtn);
 
-        bookVoiceBtn = makeBtn(tr("♪ Озвучка", "♪ Voice"), Color.parseColor("#22252C"), Color.WHITE);
+        bookVoiceBtn = makeBtn(tr("♪ Чтение", "♪ Voice"), Color.parseColor("#22252C"), Color.WHITE);
         LinearLayout.LayoutParams vcLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         vcLp.rightMargin = dp(8);
         bookVoiceBtn.setLayoutParams(vcLp);
@@ -717,7 +717,7 @@ public class MainActivity extends Activity {
                 bookPageView.getThemeIdx(),
                 idx -> bookPageView.setTheme(idx));
 
-        sheet.addSectionLabel(tr("Голосовая озвучка", "Voice Reading"));
+        sheet.addSectionLabel(tr("Голосовое чтение", "Voice Reading"));
         boolean isOnline = voiceReader.isOnlineVoice();
         sheet.addSegmented(
                 new String[]{tr("Онлайн (Google)", "Online (Google)"), tr("Системный TTS", "System TTS")},
