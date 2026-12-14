@@ -288,9 +288,11 @@ public class VoiceReader {
                     return true;
                 });
                 mediaPlayer.prepare();
-                try {
-                    mediaPlayer.setPlaybackParams(mediaPlayer.getPlaybackParams().setSpeed(speed));
-                } catch (Exception ignored) {}
+                if (Math.abs(speed - 1.0f) > 0.05f) {
+                    try {
+                        mediaPlayer.setPlaybackParams(mediaPlayer.getPlaybackParams().setSpeed(speed));
+                    } catch (Exception ignored) {}
+                }
                 if (mySession == sessionId && playing) {
                     mediaPlayer.start();
                 } else {

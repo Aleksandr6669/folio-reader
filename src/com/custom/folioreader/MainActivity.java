@@ -253,11 +253,19 @@ public class MainActivity extends Activity {
         title.setTypeface(Typeface.SERIF, Typeface.BOLD);
         header.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        Button addBtn = makeBtn("+ Открыть файл", Color.parseColor("#F5F5F7"), Color.parseColor("#111216"));
+        Button addBtn = makeBtn(tr("+ Открыть файл", "+ Open File"), Color.parseColor("#F5F5F7"), Color.parseColor("#111216"));
         addBtn.setOnClickListener(v -> {
             Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
             i.addCategory(Intent.CATEGORY_OPENABLE);
             i.setType("*/*");
+            i.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{
+                    "application/epub+zip",
+                    "application/pdf",
+                    "text/plain",
+                    "application/x-fictionbook+xml",
+                    "application/octet-stream",
+                    "image/*"
+            });
             startActivityForResult(i, REQ_OPEN_FILE);
         });
         header.addView(addBtn);
@@ -387,7 +395,7 @@ public class MainActivity extends Activity {
                 pr.close();
                 pfd.close();
             } else {
-                out = renderBookCoverBitmap(src, item.name);
+                out = renderBookCoverBitmap(src, item.fileName, item.name);
             }
             if (out != null) {
                 try (FileOutputStream fos = new FileOutputStream(tf)) {
@@ -398,7 +406,7 @@ public class MainActivity extends Activity {
         return out;
     }
 
-    private Bitmap renderBookCoverBitmap(File src, String name) {
+    private Bitmap renderBookCoverBitmap(File src, String fileNameWithExt, String displayTitle) {
         int w = 300, h = 420;
         Bitmap bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(bmp);
@@ -409,7 +417,7 @@ public class MainActivity extends Activity {
                 {Color.parseColor("#4A3525"), Color.parseColor("#241911")},
                 {Color.parseColor("#312E6B"), Color.parseColor("#161436")}
         };
-        int[] pal = palettes[Math.abs(name.hashCode()) % palettes.length];
+        int[] pal = palettes[Math.abs(displayTitle.hashCode()) % palettes.length];
         Paint bg = new Paint(Paint.ANTI_ALIAS_FLAG);
         bg.setShader(new android.graphics.LinearGradient(0, 0, w, h, pal[0], pal[1], android.graphics.Shader.TileMode.CLAMP));
         c.drawRect(0, 0, w, h, bg);
@@ -422,7 +430,7 @@ public class MainActivity extends Activity {
         c.drawRect(18, 0, 22, h, spine);
 
         // Title
-        String title = name.replaceFirst("\\.[^.]+$", "");
+        String title = displayTitle.replaceFirst("\\.[^.]+$", "");
         android.text.TextPaint tp = new android.text.TextPaint(Paint.ANTI_ALIAS_FLAG);
         tp.setColor(Color.parseColor("#F8F3E6"));
         tp.setTextSize(26f);
@@ -443,7 +451,7 @@ public class MainActivity extends Activity {
         // Real opening text snippet from the book
         String snippet = "";
         try {
-            JSONObject book = BookParser.parseBook(src, name);
+            JSONObject book = BookParser.parseBook(src, fileNameWithExt);
             JSONArray chs = book.optJSONArray("chapters");
             if (chs != null && chs.length() > 0) {
                 String html = chs.getJSONObject(0).optString("html", "");
@@ -689,7 +697,16 @@ public class MainActivity extends Activity {
                 idx -> bookPageView.setTheme(idx));
 
         sheet.addSectionLabel(tr("Голосовая озвучка", "Voice Reading"));
-        sheet.addActionRow(tr("Выбрать голос  ›", "Choose Voice  ›"), Color.WHITE, () -> {
+        boolean isOnline = VoiceReader.VOICE_ONLINE_GOOGLE.equals(voiceReader.getVoiceId());
+        sheet.addSegmented(
+                new String[]{tr("Онлайн (Google)", "Online (Google)"), tr("Системный TTS", "System TTS")},
+                isOnline ? 0 : 1,
+                idx -> {
+                    String vid = (idx == 0) ? VoiceReader.VOICE_ONLINE_GOOGLE : "system_default";
+                    voiceReader.setVoiceId(vid);
+                    prefs.edit().putString("tts_voice_id", vid).apply();
+                });
+        sheet.addActionRow(tr("Выбрать голос Google  ›", "Choose Google Voice  ›"), Color.WHITE, () -> {
             sheet.dismiss();
             showVoicePickerSheet();
         });
@@ -1254,10 +1271,10 @@ public class MainActivity extends Activity {
         if ("book".equals(item.kind)) {
             new Thread(() -> {
                 try {
-                    JSONObject book = BookParser.parseBook(f, item.name);
+                    JSONObject book = BookParser.parseBook(f, item.fileName);
                     runOnUiThread(() -> {
                         currentChapters = book.optJSONArray("chapters");
-                        bookTitleTxt.setText(book.optString("title", item.name));
+                        bookTitleTxt.setText(item.name);
                         currentChapterIdx = prefs.getInt("ch_" + currentDocId, 0);
                         int savedPage = prefs.getInt("pg_" + currentDocId, 0);
                         if (currentChapters == null || currentChapterIdx >= currentChapters.length()) {
