@@ -266,6 +266,13 @@ public class MainActivity extends Activity {
         title.setTypeface(Typeface.SERIF, Typeface.BOLD);
         header.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
+        Button libSetBtn = makeBtn("⚙", Color.parseColor("#22252C"), Color.WHITE);
+        LinearLayout.LayoutParams lsLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lsLp.rightMargin = dp(8);
+        libSetBtn.setLayoutParams(lsLp);
+        libSetBtn.setOnClickListener(v -> showBookSettingsDialog());
+        header.addView(libSetBtn);
+
         Button addBtn = makeBtn(tr("+ Открыть файл", "+ Open File"), Color.parseColor("#F5F5F7"), Color.parseColor("#111216"));
         addBtn.setOnClickListener(v -> {
             Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
