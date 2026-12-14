@@ -122,7 +122,7 @@ public class MainActivity extends Activity {
             @Override
             public void onStateChanged(boolean playing) {
                 if (bookVoiceBtn != null) {
-                    bookVoiceBtn.setText(playing ? tr("⏸ Пауза", "⏸ Pause") : tr("▶ Чтение", "▶ Voice"));
+                    bookVoiceBtn.setText(playing ? tr("❚❚ Пауза", "❚❚ Pause") : tr("▶ Чтение", "▶ Read"));
                     bookVoiceBtn.setBackground(pillBg(playing ? Color.WHITE : Color.parseColor("#22252C"), 12, Color.argb(40, 255, 255, 255)));
                     bookVoiceBtn.setTextColor(playing ? Color.parseColor("#0E0F12") : Color.WHITE);
                 }
