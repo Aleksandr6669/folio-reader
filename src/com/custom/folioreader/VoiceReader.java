@@ -408,8 +408,9 @@ public class VoiceReader {
                         mediaPlayer.setPlaybackParams(mediaPlayer.getPlaybackParams().setSpeed(speed));
                     } catch (Exception ignored) {}
                 }
+                try { Thread.sleep(120); } catch (InterruptedException ignored) {}
                 if (mySession == sessionId && playing) {
-                    mediaPlayer.setVolume(1f, 1f);
+                    mediaPlayer.setVolume(0.82f, 0.82f);
                     mediaPlayer.start();
                 } else {
                     return;

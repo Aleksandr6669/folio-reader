@@ -232,6 +232,7 @@ public class MainActivity extends Activity {
         b.setText(label);
         b.setAllCaps(false);
         b.setSingleLine(true);
+        b.setSoundEffectsEnabled(false);
         b.setTextColor(fg);
         b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
         b.setTypeface(Typeface.DEFAULT_BOLD);

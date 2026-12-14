@@ -213,13 +213,19 @@ public class BookPageView extends View {
     private final Paint overlayBmpPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
     private final Paint speakHiPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final android.graphics.Path speakHiPath = new android.graphics.Path();
-    private int hiStart = -1, hiEnd = -1;
+    private int hiStart = -1, hiEnd = -1, hiPageIdx = -1;
 
     public void setOverlayProvider(OverlayProvider p) { this.overlayProvider = p; }
+
+    public void setHighlightPage(int pageIdx) {
+        hiPageIdx = pageIdx;
+    }
 
     public void setHighlightRange(int start, int end) {
         hiStart = start;
         hiEnd = end;
+        if (start < 0) hiPageIdx = -1;
+        else if (hiPageIdx < 0) hiPageIdx = currentPage;
         postInvalidateOnAnimation();
     }
 
@@ -234,7 +240,7 @@ public class BookPageView extends View {
         StaticLayout sl = pageLayouts.get(pageIdx);
         canvas.save();
         canvas.translate(padH, padTop);
-        if (pageIdx == currentPage && hiStart >= 0 && hiEnd > hiStart) {
+        if (pageIdx == hiPageIdx && hiStart >= 0 && hiEnd > hiStart) {
             int len = sl.getText().length();
             int s = Math.max(0, Math.min(len, hiStart));
             int e = Math.max(s, Math.min(len, hiEnd));
