@@ -327,6 +327,91 @@ public class BookParser {
         return null;
     }
 
+    /** Fast metadata title extraction for EPUB and FB2/FB2.ZIP. Returns null if no metadata title found. */
+    public static String extractTitle(File file, String fileName) {
+        if (file == null || !file.exists()) return null;
+        String lower = fileName != null ? fileName.toLowerCase() : file.getName().toLowerCase();
+        try {
+            if (lower.endsWith(".epub")) {
+                try (ZipFile zf = new ZipFile(file)) {
+                    String opfPath = null;
+                    ZipEntry contEntry = zf.getEntry("META-INF/container.xml");
+                    if (contEntry != null) {
+                        String cont = new String(readAll(zf.getInputStream(contEntry)), StandardCharsets.UTF_8);
+                        Matcher m = Pattern.compile("full-path=[\"']([^\"']+)[\"']").matcher(cont);
+                        if (m.find()) opfPath = m.group(1);
+                    }
+                    if (opfPath == null) {
+                        java.util.Enumeration<? extends ZipEntry> en = zf.entries();
+                        while (en.hasMoreElements()) {
+                            ZipEntry ze = en.nextElement();
+                            if (ze.getName().toLowerCase().endsWith(".opf")) { opfPath = ze.getName(); break; }
+                        }
+                    }
+                    if (opfPath != null) {
+                        ZipEntry opfEntry = zf.getEntry(opfPath);
+                        if (opfEntry != null) {
+                            String opf = new String(readAll(zf.getInputStream(opfEntry)), StandardCharsets.UTF_8);
+                            Matcher mt = Pattern.compile("<(?:[a-zA-Z0-9_-]+:)?title[^>]*>(.*?)</(?:[a-zA-Z0-9_-]+:)?title>", Pattern.DOTALL | Pattern.CASE_INSENSITIVE).matcher(opf);
+                            if (mt.find()) {
+                                String t = cleanXmlText(mt.group(1));
+                                if (!t.isEmpty()) return t;
+                            }
+                        }
+                    }
+                    // Fallback: check toc.ncx <docTitle><text>...</text></docTitle>
+                    java.util.Enumeration<? extends ZipEntry> en = zf.entries();
+                    while (en.hasMoreElements()) {
+                        ZipEntry ze = en.nextElement();
+                        if (!ze.isDirectory() && ze.getName().toLowerCase().endsWith(".ncx")) {
+                            String ncx = new String(readAll(zf.getInputStream(ze)), StandardCharsets.UTF_8);
+                            Matcher mn = Pattern.compile("<docTitle[^>]*>.*?<text[^>]*>(.*?)</text>", Pattern.DOTALL | Pattern.CASE_INSENSITIVE).matcher(ncx);
+                            if (mn.find()) {
+                                String t = cleanXmlText(mn.group(1));
+                                if (!t.isEmpty()) return t;
+                            }
+                            break;
+                        }
+                    }
+                }
+            } else if (lower.endsWith(".fb2") || lower.endsWith(".fb2.zip")) {
+                byte[] rawBytes = null;
+                if (lower.endsWith(".fb2.zip")) {
+                    try (ZipFile zf = new ZipFile(file)) {
+                        java.util.Enumeration<? extends ZipEntry> en = zf.entries();
+                        while (en.hasMoreElements()) {
+                            ZipEntry ze = en.nextElement();
+                            if (!ze.isDirectory() && ze.getName().toLowerCase().endsWith(".fb2")) {
+                                rawBytes = readAll(zf.getInputStream(ze));
+                                break;
+                            }
+                        }
+                    }
+                } else {
+                    rawBytes = readFile(file);
+                }
+                if (rawBytes != null) {
+                    String xml = decodeSmart(rawBytes);
+                    Matcher mt = Pattern.compile("<book-title[^>]*>(.*?)</book-title>", Pattern.DOTALL | Pattern.CASE_INSENSITIVE).matcher(xml);
+                    if (mt.find()) {
+                        String t = cleanXmlText(mt.group(1));
+                        if (!t.isEmpty()) return t;
+                    }
+                }
+            }
+        } catch (Exception ignored) {}
+        return null;
+    }
+
+    private static String cleanXmlText(String s) {
+        if (s == null) return "";
+        return s.replaceAll("<!\\[CDATA\\[(.*?)\\]\\]>", "$1")
+                .replaceAll("<[^>]+>", "")
+                .replace("&amp;", "&").replace("&quot;", "\"").replace("&apos;", "'")
+                .replace("&lt;", "<").replace("&gt;", ">").replace("&nbsp;", " ")
+                .replaceAll("\\s+", " ").trim();
+    }
+
     private static String inlineEpubImages(ZipFile zf, String chDir, String html) {
         Matcher m = Pattern.compile("<img([^>]+)src=[\"']([^\"']+)[\"']", Pattern.CASE_INSENSITIVE).matcher(html);
         StringBuffer sb = new StringBuffer();

@@ -390,13 +390,31 @@ public class MainActivity extends Activity {
     }
 
     private Bitmap getOrBuildCover(DocItem item) {
+        File src = new File(libDir(), item.fileName);
+        if (!src.exists()) return null;
+
+        // Always ensure real book title from metadata is extracted (even if cover thumb is cached)
+        if ("book".equals(item.kind)) {
+            int sep = item.fileName.indexOf("__");
+            String docId = sep >= 0 ? item.fileName.substring(0, sep) : md5Short(item.fileName);
+            String rawName = sep >= 0 ? item.fileName.substring(sep + 2) : item.fileName;
+            String rawNoExt = rawName.replaceFirst("\\.[^.]+$", "");
+            String saved = prefs.getString("title_" + docId, null);
+            if (saved == null || saved.isEmpty() || saved.equalsIgnoreCase(rawName) || saved.equalsIgnoreCase(rawNoExt)) {
+                String metaTitle = BookParser.extractTitle(src, item.fileName);
+                if (metaTitle != null && !metaTitle.isEmpty()) {
+                    prefs.edit().putString("title_" + docId, metaTitle).apply();
+                    item.name = metaTitle;
+                    runOnUiThread(() -> libAdapter.notifyDataSetChanged());
+                }
+            }
+        }
+
         File tf = new File(thumbDir(), "v3_" + md5Short(item.fileName) + ".jpg");
         if (tf.exists()) {
             Bitmap b = BitmapFactory.decodeFile(tf.getAbsolutePath());
             if (b != null) return b;
         }
-        File src = new File(libDir(), item.fileName);
-        if (!src.exists()) return null;
         Bitmap out = null;
         try {
             if ("image".equals(item.kind)) {
@@ -416,21 +434,6 @@ public class MainActivity extends Activity {
                 pr.close();
                 pfd.close();
             } else {
-                // Auto-extract real book title from metadata if not yet saved
-                int sep = item.fileName.indexOf("__");
-                String docId = sep >= 0 ? item.fileName.substring(0, sep) : md5Short(item.fileName);
-                if (prefs.getString("title_" + docId, null) == null) {
-                    try {
-                        JSONObject book = BookParser.parseBook(src, item.fileName);
-                        String metaTitle = book.optString("title", "").trim();
-                        String rawName = sep >= 0 ? item.fileName.substring(sep + 2) : item.fileName;
-                        if (!metaTitle.isEmpty() && !metaTitle.equalsIgnoreCase(rawName.replaceFirst("\\.[^.]+$", ""))) {
-                            prefs.edit().putString("title_" + docId, metaTitle).apply();
-                            item.name = metaTitle;
-                            runOnUiThread(() -> libAdapter.notifyDataSetChanged());
-                        }
-                    } catch (Exception ignored) {}
-                }
                 // Try real embedded cover image first!
                 byte[] coverBytes = BookParser.extractCoverBytes(src, item.fileName);
                 if (coverBytes != null && coverBytes.length > 100) {
@@ -1919,14 +1922,11 @@ public class MainActivity extends Activity {
                     while ((n = is.read(buf)) > 0) fos.write(buf, 0, n);
                 }
                 // Auto-extract real book title from EPUB/FB2 metadata if available
-                if ("book".equals(fileKind(safeName)) && prefs.getString("title_" + docId, null) == null) {
-                    try {
-                        JSONObject book = BookParser.parseBook(dest, safeName);
-                        String metaTitle = book.optString("title", "").trim();
-                        if (!metaTitle.isEmpty() && !metaTitle.equalsIgnoreCase(safeName)) {
-                            prefs.edit().putString("title_" + docId, metaTitle).apply();
-                        }
-                    } catch (Exception ignored) {}
+                if ("book".equals(fileKind(safeName))) {
+                    String metaTitle = BookParser.extractTitle(dest, safeName);
+                    if (metaTitle != null && !metaTitle.isEmpty()) {
+                        prefs.edit().putString("title_" + docId, metaTitle).apply();
+                    }
                 }
                 runOnUiThread(() -> {
                     refreshLibrary();
