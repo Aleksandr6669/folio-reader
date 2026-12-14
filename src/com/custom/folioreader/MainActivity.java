@@ -536,6 +536,15 @@ public class MainActivity extends Activity {
         bookView = new FrameLayout(this);
 
         bookPageView = new BookPageView(this);
+        bookPageView.setOverlayProvider(pageIdx -> {
+            if (currentDocId == null) return null;
+            String key = currentDocId + "_ch" + currentChapterIdx + "_p" + pageIdx;
+            if (bookOverlayCache.containsKey(key)) return bookOverlayCache.get(key);
+            File ov = new File(overlayDir(), key + ".png");
+            Bitmap bmp = ov.exists() ? BitmapFactory.decodeFile(ov.getAbsolutePath()) : null;
+            bookOverlayCache.put(key, bmp);
+            return bmp;
+        });
         bookPageView.setListener(new BookPageView.Listener() {
             @Override
             public void onPageChanged(int pageIndex, int totalPages) {
@@ -1548,6 +1557,7 @@ public class MainActivity extends Activity {
         }).start();
     }
 
+    private final Map<String, Bitmap> bookOverlayCache = new HashMap<>();
     private final android.os.Handler saveHandler = new android.os.Handler(android.os.Looper.getMainLooper());
     private final Runnable pendingSaveRunnable = this::saveCurrentOverlay;
 
@@ -1564,6 +1574,10 @@ public class MainActivity extends Activity {
         final Bitmap copy = bmp.copy(Bitmap.Config.ARGB_8888, false);
         final String key = "pdf".equals(currentKind) ? ("p" + pdfPageIdx)
                 : ("book".equals(currentKind) ? ("ch" + currentChapterIdx + "_p" + bookPageView.getCurrentPage()) : "img");
+        if ("book".equals(currentKind)) {
+            bookOverlayCache.put(currentDocId + "_" + key, bmp.copy(Bitmap.Config.ARGB_8888, false));
+            if (bookPageView != null) bookPageView.invalidate();
+        }
         final File ov = new File(overlayDir(), currentDocId + "_" + key + ".png");
         new Thread(() -> {
             try (FileOutputStream fos = new FileOutputStream(ov)) {

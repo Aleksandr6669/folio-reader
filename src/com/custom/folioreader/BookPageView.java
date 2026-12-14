@@ -197,6 +197,15 @@ public class BookPageView extends View {
         return bmp;
     }
 
+    public interface OverlayProvider {
+        Bitmap getOverlayForPage(int pageIdx);
+    }
+
+    private OverlayProvider overlayProvider;
+    private final Paint overlayBmpPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
+
+    public void setOverlayProvider(OverlayProvider p) { this.overlayProvider = p; }
+
     private void drawPageContent(Canvas canvas, int pageIdx) {
         int w = getWidth(), h = getHeight();
         canvas.drawRect(0, 0, w, h, bgPaint);
@@ -205,6 +214,13 @@ public class BookPageView extends View {
         canvas.translate(padH, padTop);
         pageLayouts.get(pageIdx).draw(canvas);
         canvas.restore();
+
+        if (overlayProvider != null) {
+            Bitmap ov = overlayProvider.getOverlayForPage(pageIdx);
+            if (ov != null && !ov.isRecycled()) {
+                canvas.drawBitmap(ov, null, new android.graphics.Rect(0, 0, w, h), overlayBmpPaint);
+            }
+        }
 
         String foot = (pageIdx + 1) + " из " + pages.size();
         canvas.drawText(foot, w / 2f, h - padBot * 0.35f, footerPaint);

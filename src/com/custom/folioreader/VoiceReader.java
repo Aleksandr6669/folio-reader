@@ -319,7 +319,21 @@ public class VoiceReader {
                     } catch (Exception ignored) {}
                 }
                 if (mySession == sessionId && playing) {
+                    mediaPlayer.setVolume(0f, 0f);
                     mediaPlayer.start();
+                    final MediaPlayer mpRef = mediaPlayer;
+                    new Thread(() -> {
+                        try {
+                            for (int step = 1; step <= 7; step++) {
+                                Thread.sleep(5);
+                                float vol = step / 7f;
+                                synchronized (mediaLock) {
+                                    if (mediaPlayer == mpRef && playing) mpRef.setVolume(vol, vol);
+                                    else break;
+                                }
+                            }
+                        } catch (Exception ignored) {}
+                    }).start();
                 } else {
                     releasePlayerLocked();
                     return;
@@ -331,7 +345,13 @@ public class VoiceReader {
         }
         synchronized (doneLock) {
             while (!done[0] && mySession == sessionId && playing) {
-                try { doneLock.wait(200); } catch (InterruptedException ignored) { break; }
+                try { doneLock.wait(150); } catch (InterruptedException ignored) { break; }
+            }
+        }
+        synchronized (mediaLock) {
+            if (done[0] && mediaPlayer != null) {
+                try { mediaPlayer.release(); } catch (Exception ignored) {}
+                mediaPlayer = null;
             }
         }
     }
