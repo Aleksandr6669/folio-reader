@@ -697,7 +697,7 @@ public class MainActivity extends Activity {
                 idx -> bookPageView.setTheme(idx));
 
         sheet.addSectionLabel(tr("Голосовая озвучка", "Voice Reading"));
-        boolean isOnline = VoiceReader.VOICE_ONLINE_GOOGLE.equals(voiceReader.getVoiceId());
+        boolean isOnline = voiceReader.isOnlineVoice();
         sheet.addSegmented(
                 new String[]{tr("Онлайн (Google)", "Online (Google)"), tr("Системный TTS", "System TTS")},
                 isOnline ? 0 : 1,

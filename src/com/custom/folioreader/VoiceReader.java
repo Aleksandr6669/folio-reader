@@ -29,6 +29,10 @@ import java.util.Set;
  */
 public class VoiceReader {
     public static final String VOICE_ONLINE_GOOGLE = "online_google";
+    public static final String VOICE_ONLINE_MAXIM = "online_se_Maxim";
+    public static final String VOICE_ONLINE_TATYANA = "online_se_Tatyana";
+    public static final String VOICE_ONLINE_BRIAN = "online_se_Brian";
+    public static final String VOICE_ONLINE_JOANNA = "online_se_Joanna";
 
     public static class VoiceOption {
         public final String id;
@@ -83,6 +87,7 @@ public class VoiceReader {
     public void setListener(Listener l) { this.listener = l; }
     public void setVoiceId(String id) { this.selectedVoiceId = (id != null && !id.isEmpty()) ? id : VOICE_ONLINE_GOOGLE; }
     public String getVoiceId() { return selectedVoiceId; }
+    public boolean isOnlineVoice() { return selectedVoiceId != null && selectedVoiceId.startsWith("online_"); }
     public void setSpeed(float s) { this.speed = s; }
     public float getSpeed() { return speed; }
     public boolean isPlaying() { return playing; }
@@ -90,7 +95,15 @@ public class VoiceReader {
     public List<VoiceOption> getAvailableVoices(boolean langEn) {
         List<VoiceOption> list = new ArrayList<>();
         list.add(new VoiceOption(VOICE_ONLINE_GOOGLE,
-                langEn ? "Online: Google (Natural)" : "Онлайн: Google (естественный)"));
+                langEn ? "Online: Google (Female)" : "Онлайн: Google (Женский)"));
+        list.add(new VoiceOption(VOICE_ONLINE_MAXIM,
+                langEn ? "Online: Maxim (RU · Male)" : "Онлайн: Максим (Мужской)"));
+        list.add(new VoiceOption(VOICE_ONLINE_TATYANA,
+                langEn ? "Online: Tatyana (RU · Female)" : "Онлайн: Татьяна (Женский)"));
+        list.add(new VoiceOption(VOICE_ONLINE_BRIAN,
+                langEn ? "Online: Brian (EN · Male)" : "Онлайн: Brian (EN · Мужской)"));
+        list.add(new VoiceOption(VOICE_ONLINE_JOANNA,
+                langEn ? "Online: Joanna (EN · Female)" : "Онлайн: Joanna (EN · Женский)"));
         if (ttsReady && tts != null) {
             try {
                 Set<Voice> voices = tts.getVoices();
@@ -171,7 +184,7 @@ public class VoiceReader {
             });
 
             String lang = detectLang(clean);
-            if (VOICE_ONLINE_GOOGLE.equals(selectedVoiceId)) {
+            if (isOnlineVoice()) {
                 speakOnline(clean, lang, mySession);
             } else {
                 speakDevice(clean, lang, mySession);
@@ -185,7 +198,7 @@ public class VoiceReader {
             return;
         }
         boolean voiceSet = false;
-        if (selectedVoiceId != null && !VOICE_ONLINE_GOOGLE.equals(selectedVoiceId)) {
+        if (selectedVoiceId != null && !isOnlineVoice()) {
             try {
                 Set<Voice> voices = tts.getVoices();
                 if (voices != null) {
@@ -244,10 +257,22 @@ public class VoiceReader {
     }
 
     private File downloadOnlineTts(String text, String lang) {
-        HttpURLConnection conn = null;
         try {
             String enc = URLEncoder.encode(text, "UTF-8");
-            String urlStr = "https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=" + lang + "&q=" + enc;
+            if (selectedVoiceId != null && selectedVoiceId.startsWith("online_se_")) {
+                String seVoice = selectedVoiceId.substring("online_se_".length());
+                File f = fetchMp3("https://api.streamelements.com/kappa/v2/speech?voice=" + seVoice + "&text=" + enc);
+                if (f != null) return f;
+            }
+            return fetchMp3("https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=" + lang + "&q=" + enc);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private File fetchMp3(String urlStr) {
+        HttpURLConnection conn = null;
+        try {
             conn = (HttpURLConnection) new URL(urlStr).openConnection();
             conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36");
             conn.setConnectTimeout(7000);
