@@ -27,7 +27,7 @@ public class BookPageView extends View {
     public interface Listener {
         void onPageChanged(int pageIndex, int totalPages);
         void onToggleHud();
-        void onTextSelected(String word, String sentence);
+        void onTextSelected(String word, String sentence, String paragraph);
     }
 
     private final List<CharSequence> pages = new ArrayList<>();
@@ -374,9 +374,15 @@ public class BookPageView extends View {
             if (c == '.' || c == '!' || c == '?' || c == '…' || c == '\n') break;
         }
         String sentence = txt.substring(ss, se).replaceAll("\\s+", " ").trim();
+        // Expand to paragraph
+        int ps = ws, pe = we;
+        while (ps > 0 && txt.charAt(ps - 1) != '\n') ps--;
+        while (pe < txt.length() && txt.charAt(pe) != '\n') pe++;
+        String paragraph = txt.substring(ps, pe).replaceAll("\\s+", " ").trim();
+
         hiPageIdx = currentPage;
         setHighlightRange(ws, we);
-        listener.onTextSelected(word, sentence.isEmpty() ? word : sentence);
+        listener.onTextSelected(word, sentence.isEmpty() ? word : sentence, paragraph.isEmpty() ? sentence : paragraph);
     }
 
     @Override

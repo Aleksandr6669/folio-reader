@@ -580,8 +580,8 @@ public class MainActivity extends Activity {
                 bookBotBar.setVisibility(show ? View.VISIBLE : View.GONE);
             }
             @Override
-            public void onTextSelected(String word, String sentence) {
-                showTextActionSheet(word, sentence);
+            public void onTextSelected(String word, String sentence, String paragraph) {
+                showTextActionSheet(word, sentence, paragraph);
             }
         });
         bookView.addView(bookPageView, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -679,7 +679,7 @@ public class MainActivity extends Activity {
         return langEn ? en : ru;
     }
 
-    private void showTextActionSheet(String word, String sentence) {
+    private void showTextActionSheet(String word, String sentence, String paragraph) {
         final String[] activeText = {word};
         AppleSheet sheet = new AppleSheet(root, tr("Выделенный текст", "Selected Text"));
 
@@ -687,6 +687,8 @@ public class MainActivity extends Activity {
         preview.setText(word);
         preview.setTextColor(Color.WHITE);
         preview.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
+        preview.setMaxLines(5);
+        preview.setEllipsize(android.text.TextUtils.TruncateAt.END);
         preview.setPadding(dp(12), dp(10), dp(12), dp(10));
         preview.setBackground(pillBg(Color.parseColor("#181A22"), 12, Color.argb(28, 255, 255, 255)));
         LinearLayout.LayoutParams pLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -703,25 +705,27 @@ public class MainActivity extends Activity {
         trLp.bottomMargin = dp(10);
         sheet.getContent().addView(transResult, trLp);
 
-        if (!sentence.equals(word)) {
-            sheet.addSegmented(new String[]{tr("Слово", "Word"), tr("Предложение", "Sentence")}, 0, idx -> {
-                activeText[0] = (idx == 0) ? word : sentence;
-                preview.setText(activeText[0]);
-                transResult.setVisibility(View.GONE);
-            });
-        }
+        sheet.addSegmented(
+                new String[]{tr("Слово", "Word"), tr("Предложение", "Sentence"), tr("Абзац", "Paragraph")},
+                0,
+                idx -> {
+                    activeText[0] = (idx == 0) ? word : (idx == 1 ? sentence : paragraph);
+                    preview.setText(activeText[0]);
+                    transResult.setVisibility(View.GONE);
+                });
 
-        sheet.addActionRow(tr("Перевести (Google)", "Translate (Google)"), Color.WHITE, () -> {
+        sheet.addActionRow(tr("Перевести", "Translate"), Color.WHITE, () -> {
             String q = activeText[0];
+            String target = prefs.getString("trans_target", "auto");
             transResult.setText(tr("Перевожу...", "Translating..."));
             transResult.setVisibility(View.VISIBLE);
             new Thread(() -> {
-                String res = translateGoogle(q);
+                String res = translateOnline(q, target);
                 runOnUiThread(() -> transResult.setText(res != null && !res.isEmpty() ? res : tr("Нет соединения", "Offline")));
             }).start();
         });
 
-        sheet.addActionRow(tr("Найти в Google", "Search in Google"), Color.WHITE, () -> {
+        sheet.addActionRow(tr("Поиск в интернете", "Web Search"), Color.WHITE, () -> {
             try {
                 String url = "https://www.google.com/search?q=" + java.net.URLEncoder.encode(activeText[0], "UTF-8");
                 startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
@@ -736,6 +740,12 @@ public class MainActivity extends Activity {
             sheet.dismiss();
         });
 
+        sheet.addActionRow(tr("⚙ Настройки", "⚙ Settings"), Color.parseColor("#D1D5DB"), () -> {
+            bookPageView.setHighlightRange(-1, -1);
+            sheet.dismiss();
+            showBookSettingsDialog();
+        });
+
         sheet.addActionRow(tr("Закрыть", "Close"), Color.parseColor("#8E8E93"), () -> {
             bookPageView.setHighlightRange(-1, -1);
             sheet.dismiss();
@@ -743,16 +753,19 @@ public class MainActivity extends Activity {
         sheet.show();
     }
 
-    private static String translateGoogle(String text) {
+    private static String translateOnline(String text, String targetLang) {
         java.net.HttpURLConnection conn = null;
         try {
-            int cyr = 0, lat = 0;
-            for (int i = 0; i < Math.min(text.length(), 100); i++) {
-                char c = text.charAt(i);
-                if ((c >= 'А' && c <= 'я') || c == 'ё' || c == 'Ё') cyr++;
-                else if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')) lat++;
+            String tl = targetLang;
+            if (tl == null || "auto".equals(tl)) {
+                int cyr = 0, lat = 0;
+                for (int i = 0; i < Math.min(text.length(), 100); i++) {
+                    char c = text.charAt(i);
+                    if ((c >= 'А' && c <= 'я') || c == 'ё' || c == 'Ё') cyr++;
+                    else if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')) lat++;
+                }
+                tl = (cyr > lat) ? "en" : "ru";
             }
-            String tl = (cyr > lat) ? "en" : "ru";
             String urlStr = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=" + tl
                     + "&dt=t&q=" + java.net.URLEncoder.encode(text, "UTF-8");
             conn = (java.net.HttpURLConnection) new java.net.URL(urlStr).openConnection();
@@ -832,7 +845,7 @@ public class MainActivity extends Activity {
         sheet.addSectionLabel(tr("Голосовое чтение", "Voice Reading"));
         boolean isOnline = voiceReader.isOnlineVoice();
         sheet.addSegmented(
-                new String[]{tr("Онлайн (Google)", "Online (Google)"), tr("Системный TTS", "System TTS")},
+                new String[]{tr("Онлайн", "Online"), tr("Системный TTS", "System TTS")},
                 isOnline ? 0 : 1,
                 idx -> {
                     String vid = (idx == 0) ? VoiceReader.VOICE_ONLINE_GOOGLE : "system_default";
@@ -848,10 +861,20 @@ public class MainActivity extends Activity {
             prefs.edit().putFloat("tts_speed", speeds[idx]).apply();
         });
 
-        sheet.addActionRow(tr("Системные голоса Android  ›", "Android System Voices  ›"), Color.parseColor("#D1D5DB"), () -> {
+        sheet.addActionRow(tr("Системные голоса  ›", "System Voices  ›"), Color.parseColor("#D1D5DB"), () -> {
             sheet.dismiss();
             try { startActivity(new Intent("com.android.settings.TTS_SETTINGS")); } catch (Exception ignored) {}
         });
+
+        sheet.addSectionLabel(tr("Язык перевода", "Translation Language"));
+        String[] tlCodes = {"auto", "ru", "uk", "en"};
+        String curTl = prefs.getString("trans_target", "auto");
+        int tlIdx = 0;
+        for (int i = 0; i < tlCodes.length; i++) if (tlCodes[i].equals(curTl)) tlIdx = i;
+        sheet.addSegmented(
+                new String[]{tr("Авто", "Auto"), "RU", "UK", "EN"},
+                tlIdx,
+                idx -> prefs.edit().putString("trans_target", tlCodes[idx]).apply());
 
         sheet.addSectionLabel(tr("Язык интерфейса", "Interface Language"));
         sheet.addSegmented(new String[]{"Русский", "English"}, langEn ? 1 : 0, idx -> {
