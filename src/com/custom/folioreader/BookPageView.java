@@ -27,6 +27,7 @@ public class BookPageView extends View {
     public interface Listener {
         void onPageChanged(int pageIndex, int totalPages);
         void onToggleHud();
+        void onTextSelected(String word, String sentence);
     }
 
     private final List<CharSequence> pages = new ArrayList<>();
@@ -37,6 +38,9 @@ public class BookPageView extends View {
     private boolean serif = true;
     private int themeIdx = 0; // 0=Paper, 1=White, 2=Dark
     private Listener listener;
+    private final android.content.SharedPreferences prefs;
+    private final android.os.Handler longPressHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private boolean longPressFired = false;
 
     private final TextPaint textPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
     private final Paint footerPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -50,14 +54,19 @@ public class BookPageView extends View {
     // Interactive finger-tracking page turn state
     private float downX, downY, curTouchY;
     private boolean dragging = false;
-    private int dragDir = 0; // +1 = turning to next page (dragging left), -1 = turning to prev page (dragging right)
-    private float dragOffset = 0f; // 0..width (progress of turn)
+    private int dragDir = 0;
+    private float dragOffset = 0f;
     private ValueAnimator turnAnim;
     private VelocityTracker velTracker;
     private final PageCurlHelper curlHelper = new PageCurlHelper();
 
     public BookPageView(Context ctx) {
         super(ctx);
+        prefs = ctx.getSharedPreferences("folio_prefs", Context.MODE_PRIVATE);
+        fontSizeSp = prefs.getFloat("book_font_size", 19f);
+        serif = prefs.getBoolean("book_serif", true);
+        themeIdx = prefs.getInt("book_theme", 0);
+
         float d = ctx.getResources().getDisplayMetrics().density;
         padH = Math.round(34 * d);
         padTop = Math.round(30 * d);
@@ -84,6 +93,7 @@ public class BookPageView extends View {
 
     public void changeFontSize(float delta) {
         fontSizeSp = Math.max(14f, Math.min(30f, fontSizeSp + delta));
+        prefs.edit().putFloat("book_font_size", fontSizeSp).apply();
         applyTypography();
         paginate();
     }
@@ -94,6 +104,7 @@ public class BookPageView extends View {
 
     public void setSerif(boolean s) {
         serif = s;
+        prefs.edit().putBoolean("book_serif", serif).apply();
         applyTypography();
         paginate();
     }
@@ -102,6 +113,7 @@ public class BookPageView extends View {
 
     public void setTheme(int idx) {
         themeIdx = Math.max(0, Math.min(2, idx));
+        prefs.edit().putInt("book_theme", themeIdx).apply();
         applyTheme();
         invalidate();
     }
@@ -326,6 +338,47 @@ public class BookPageView extends View {
         turnAnim.start();
     }
 
+    private final Runnable longPressRunnable = () -> {
+        if (!dragging) {
+            longPressFired = true;
+            selectTextAt(downX, downY);
+        }
+    };
+
+    private void selectTextAt(float x, float y) {
+        if (currentPage < 0 || currentPage >= pageLayouts.size() || listener == null) return;
+        StaticLayout sl = pageLayouts.get(currentPage);
+        String txt = sl.getText().toString();
+        if (txt.isEmpty()) return;
+        int line = sl.getLineForVertical(Math.max(0, Math.round(y - padTop)));
+        int off = sl.getOffsetForHorizontal(line, Math.max(0f, x - padH));
+        if (off < 0 || off >= txt.length()) return;
+
+        // Expand to word
+        int ws = off, we = off;
+        while (ws > 0 && Character.isLetterOrDigit(txt.charAt(ws - 1))) ws--;
+        while (we < txt.length() && Character.isLetterOrDigit(txt.charAt(we))) we++;
+        String word = txt.substring(ws, we).trim();
+        if (word.isEmpty()) return;
+
+        // Expand to sentence
+        int ss = ws, se = we;
+        while (ss > 0) {
+            char c = txt.charAt(ss - 1);
+            if (c == '.' || c == '!' || c == '?' || c == '…' || c == '\n') break;
+            ss--;
+        }
+        while (se < txt.length()) {
+            char c = txt.charAt(se);
+            se++;
+            if (c == '.' || c == '!' || c == '?' || c == '…' || c == '\n') break;
+        }
+        String sentence = txt.substring(ss, se).replaceAll("\\s+", " ").trim();
+        hiPageIdx = currentPage;
+        setHighlightRange(ws, we);
+        listener.onTextSelected(word, sentence.isEmpty() ? word : sentence);
+    }
+
     @Override
     public boolean onTouchEvent(MotionEvent e) {
         int action = e.getActionMasked();
@@ -335,8 +388,11 @@ public class BookPageView extends View {
             downY = e.getY();
             curTouchY = downY;
             dragging = false;
+            longPressFired = false;
             dragDir = 0;
             dragOffset = 0f;
+            longPressHandler.removeCallbacks(longPressRunnable);
+            longPressHandler.postDelayed(longPressRunnable, 420);
             if (velTracker != null) velTracker.recycle();
             velTracker = VelocityTracker.obtain();
             velTracker.addMovement(e);
@@ -346,6 +402,10 @@ public class BookPageView extends View {
             float dx = e.getX() - downX;
             float dy = e.getY() - downY;
             curTouchY = e.getY();
+            if (Math.abs(dx) > 12 || Math.abs(dy) > 12) {
+                longPressHandler.removeCallbacks(longPressRunnable);
+            }
+            if (longPressFired) return true;
             if (!dragging && Math.abs(dx) > 12) {
                 if (dx < 0 && currentPage + 1 < pages.size()) {
                     dragging = true;
@@ -366,6 +426,11 @@ public class BookPageView extends View {
                 return true;
             }
         } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+            longPressHandler.removeCallbacks(longPressRunnable);
+            if (longPressFired) {
+                longPressFired = false;
+                return true;
+            }
             float vx = 0f;
             if (velTracker != null) {
                 velTracker.addMovement(e);

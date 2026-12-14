@@ -260,7 +260,7 @@ public class MainActivity extends Activity {
         header.setPadding(dp(24), dp(22), dp(24), dp(14));
 
         TextView title = new TextView(this);
-        title.setText("Библиотека");
+        title.setText(tr("Библиотека", "Library"));
         title.setTextColor(Color.WHITE);
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 28f);
         title.setTypeface(Typeface.SERIF, Typeface.BOLD);
@@ -572,6 +572,10 @@ public class MainActivity extends Activity {
                 bookTopBar.setVisibility(show ? View.VISIBLE : View.GONE);
                 bookBotBar.setVisibility(show ? View.VISIBLE : View.GONE);
             }
+            @Override
+            public void onTextSelected(String word, String sentence) {
+                showTextActionSheet(word, sentence);
+            }
         });
         bookView.addView(bookPageView, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
@@ -666,6 +670,106 @@ public class MainActivity extends Activity {
 
     private String tr(String ru, String en) {
         return langEn ? en : ru;
+    }
+
+    private void showTextActionSheet(String word, String sentence) {
+        final String[] activeText = {word};
+        AppleSheet sheet = new AppleSheet(root, tr("Выделенный текст", "Selected Text"));
+
+        TextView preview = new TextView(this);
+        preview.setText(word);
+        preview.setTextColor(Color.WHITE);
+        preview.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
+        preview.setPadding(dp(12), dp(10), dp(12), dp(10));
+        preview.setBackground(pillBg(Color.parseColor("#181A22"), 12, Color.argb(28, 255, 255, 255)));
+        LinearLayout.LayoutParams pLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        pLp.bottomMargin = dp(10);
+        sheet.getContent().addView(preview, pLp);
+
+        TextView transResult = new TextView(this);
+        transResult.setTextColor(Color.parseColor("#93C5FD"));
+        transResult.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
+        transResult.setPadding(dp(12), dp(10), dp(12), dp(10));
+        transResult.setBackground(pillBg(Color.parseColor("#181A22"), 12, Color.argb(40, 147, 197, 253)));
+        transResult.setVisibility(View.GONE);
+        LinearLayout.LayoutParams trLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        trLp.bottomMargin = dp(10);
+        sheet.getContent().addView(transResult, trLp);
+
+        if (!sentence.equals(word)) {
+            sheet.addSegmented(new String[]{tr("Слово", "Word"), tr("Предложение", "Sentence")}, 0, idx -> {
+                activeText[0] = (idx == 0) ? word : sentence;
+                preview.setText(activeText[0]);
+                transResult.setVisibility(View.GONE);
+            });
+        }
+
+        sheet.addActionRow(tr("Перевести (Google)", "Translate (Google)"), Color.WHITE, () -> {
+            String q = activeText[0];
+            transResult.setText(tr("Перевожу...", "Translating..."));
+            transResult.setVisibility(View.VISIBLE);
+            new Thread(() -> {
+                String res = translateGoogle(q);
+                runOnUiThread(() -> transResult.setText(res != null && !res.isEmpty() ? res : tr("Нет соединения", "Offline")));
+            }).start();
+        });
+
+        sheet.addActionRow(tr("Найти в Google", "Search in Google"), Color.WHITE, () -> {
+            try {
+                String url = "https://www.google.com/search?q=" + java.net.URLEncoder.encode(activeText[0], "UTF-8");
+                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+            } catch (Exception ignored) {}
+            sheet.dismiss();
+        });
+
+        sheet.addActionRow(tr("Копировать", "Copy"), Color.WHITE, () -> {
+            android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+            if (cm != null) cm.setPrimaryClip(android.content.ClipData.newPlainText("Folio", activeText[0]));
+            bookPageView.setHighlightRange(-1, -1);
+            sheet.dismiss();
+        });
+
+        sheet.addActionRow(tr("Закрыть", "Close"), Color.parseColor("#8E8E93"), () -> {
+            bookPageView.setHighlightRange(-1, -1);
+            sheet.dismiss();
+        });
+        sheet.show();
+    }
+
+    private static String translateGoogle(String text) {
+        java.net.HttpURLConnection conn = null;
+        try {
+            int cyr = 0, lat = 0;
+            for (int i = 0; i < Math.min(text.length(), 100); i++) {
+                char c = text.charAt(i);
+                if ((c >= 'А' && c <= 'я') || c == 'ё' || c == 'Ё') cyr++;
+                else if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')) lat++;
+            }
+            String tl = (cyr > lat) ? "en" : "ru";
+            String urlStr = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=" + tl
+                    + "&dt=t&q=" + java.net.URLEncoder.encode(text, "UTF-8");
+            conn = (java.net.HttpURLConnection) new java.net.URL(urlStr).openConnection();
+            conn.setRequestProperty("User-Agent", "Mozilla/5.0");
+            conn.setConnectTimeout(6000);
+            conn.setReadTimeout(8000);
+            if (conn.getResponseCode() != 200) return null;
+            java.io.BufferedReader br = new java.io.BufferedReader(new java.io.InputStreamReader(conn.getInputStream(), "UTF-8"));
+            StringBuilder sb = new StringBuilder();
+            String line;
+            while ((line = br.readLine()) != null) sb.append(line);
+            br.close();
+            JSONArray rootArr = new JSONArray(sb.toString());
+            JSONArray segs = rootArr.getJSONArray(0);
+            StringBuilder out = new StringBuilder();
+            for (int i = 0; i < segs.length(); i++) {
+                out.append(segs.getJSONArray(i).getString(0));
+            }
+            return out.toString().trim();
+        } catch (Exception e) {
+            return null;
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
     }
 
     private void showTocDialog() {
