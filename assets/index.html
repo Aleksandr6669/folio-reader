@@ -1,0 +1,593 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Folio Reader</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    height: 100%; overflow: hidden;
+    background: #0e1117; color: #f3f6fc;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  }
+  .screen { display: none; flex-direction: column; height: 100%; }
+  .screen.active { display: flex; }
+
+  .bar {
+    flex-shrink: 0; display: flex; align-items: center; justify-content: space-between;
+    gap: 10px; padding: 12px 20px;
+    background: rgba(16, 20, 29, 0.96);
+    border-bottom: 1px solid rgba(255,255,255,0.08);
+  }
+  .bar-group { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .title { font-size: 18px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 42vw; }
+  .btn {
+    background: rgba(255,255,255,0.09); color: #f3f6fc;
+    border: 1px solid rgba(255,255,255,0.1); border-radius: 12px;
+    padding: 9px 15px; font-size: 14px; font-weight: 600; cursor: pointer;
+    white-space: nowrap;
+  }
+  .btn.primary { background: linear-gradient(135deg, #38bdf8, #818cf8); color: #090c14; border: none; }
+  .btn.on { background: rgba(56,189,248,0.25); border-color: #38bdf8; color: #e0f2fe; }
+  .btn:active { transform: scale(0.97); }
+
+  /* Library */
+  .filters { display: flex; gap: 8px; padding: 14px 20px 6px; flex-shrink: 0; }
+  .pill {
+    background: rgba(255,255,255,0.06); color: rgba(255,255,255,0.7);
+    border: 1px solid rgba(255,255,255,0.08); border-radius: 999px;
+    padding: 7px 16px; font-size: 13px; font-weight: 600; cursor: pointer;
+  }
+  .pill.active { background: #f3f6fc; color: #0e1117; }
+  .lib-body { flex: 1; overflow-y: auto; padding: 14px 20px 28px; }
+  .lib-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 14px; }
+  .doc-card {
+    background: rgba(255,255,255,0.045); border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 16px; padding: 16px; display: flex; align-items: center; gap: 14px;
+    cursor: pointer; position: relative;
+  }
+  .doc-ico {
+    width: 48px; height: 56px; border-radius: 10px; flex-shrink: 0;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 12px; font-weight: 800; letter-spacing: .04em;
+  }
+  .doc-ico.book { background: linear-gradient(135deg, #6366f1, #8b5cf6); color: #fff; }
+  .doc-ico.pdf  { background: linear-gradient(135deg, #ef4444, #f97316); color: #fff; }
+  .doc-ico.image { background: linear-gradient(135deg, #10b981, #06b6d4); color: #fff; }
+  .doc-info { min-width: 0; flex: 1; }
+  .doc-name { font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .doc-meta { font-size: 12px; color: rgba(255,255,255,0.45); margin-top: 4px; }
+  .doc-del {
+    background: transparent; border: none; color: rgba(255,255,255,0.35);
+    font-size: 18px; padding: 6px 8px; cursor: pointer;
+  }
+  .empty { text-align: center; padding: 80px 20px; color: rgba(255,255,255,0.5); font-size: 16px; line-height: 1.6; }
+
+  /* Book reader */
+  .book-scroll { flex: 1; overflow-y: auto; padding: 28px 24px 64px; }
+  .book-content {
+    max-width: 780px; margin: 0 auto;
+    font-family: Georgia, "Times New Roman", serif;
+    font-size: 20px; line-height: 1.7;
+  }
+  .book-content p { margin-bottom: 1em; text-align: justify; }
+  .book-content h1, .book-content h2, .book-content h3 { margin: 1.2em 0 0.6em; line-height: 1.3; }
+  .book-content img { max-width: 100%; height: auto; border-radius: 8px; margin: 12px 0; }
+  .theme-dark  { background: #0d1016; color: #e2e8f0; }
+  .theme-sepia { background: #f4ecd8; color: #3b2f1e; }
+  .theme-light { background: #ffffff; color: #1a202c; }
+
+  /* TOC drawer */
+  .drawer-bg {
+    position: fixed; inset: 0; background: rgba(0,0,0,0.6);
+    display: none; z-index: 40;
+  }
+  .drawer-bg.open { display: flex; }
+  .drawer {
+    width: 340px; max-width: 85vw; height: 100%; background: #141925;
+    border-right: 1px solid rgba(255,255,255,0.1);
+    display: flex; flex-direction: column; padding: 18px;
+  }
+  .toc-list { flex: 1; overflow-y: auto; margin-top: 12px; }
+  .toc-item {
+    display: block; width: 100%; text-align: left;
+    background: transparent; color: #e2e8f0; border: none;
+    padding: 11px 12px; border-radius: 10px; font-size: 14px; cursor: pointer;
+  }
+  .toc-item.active { background: rgba(56,189,248,0.2); color: #7dd3fc; font-weight: 600; }
+
+  /* PDF / Image Editor */
+  .toolbar {
+    flex-shrink: 0; display: flex; align-items: center; gap: 6px;
+    padding: 8px 14px; overflow-x: auto;
+    background: #141925; border-bottom: 1px solid rgba(255,255,255,0.08);
+  }
+  .swatch {
+    width: 26px; height: 26px; border-radius: 50%; flex-shrink: 0;
+    border: 2px solid rgba(255,255,255,0.25); cursor: pointer;
+  }
+  .swatch.active { border-color: #38bdf8; transform: scale(1.16); }
+  .canvas-stage {
+    flex: 1; overflow: auto; background: #1a1f2b;
+    display: flex; align-items: flex-start; justify-content: center;
+    padding: 18px;
+  }
+  .page-wrap {
+    position: relative; box-shadow: 0 12px 40px rgba(0,0,0,0.55);
+    background: #fff; transform-origin: top center;
+  }
+  .page-wrap img { display: block; width: 100%; height: 100%; pointer-events: none; user-select: none; }
+  .page-wrap canvas {
+    position: absolute; inset: 0; width: 100%; height: 100%;
+    touch-action: none;
+  }
+  .page-wrap.pan-mode canvas { touch-action: auto; pointer-events: none; }
+
+  #toast {
+    position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%);
+    background: rgba(15,23,42,0.95); border: 1px solid rgba(56,189,248,0.45);
+    color: #fff; padding: 10px 22px; border-radius: 999px; font-size: 14px;
+    opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 90;
+  }
+  #toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+
+<!-- 1. LIBRARY -->
+<div id="viewLib" class="screen active">
+  <div class="bar">
+    <div class="bar-group"><div class="title">Folio Reader</div></div>
+    <button class="btn primary" onclick="pickFile()">+ Открыть файл</button>
+  </div>
+  <div class="filters">
+    <button class="pill active" onclick="setFilter('all', this)">Все</button>
+    <button class="pill" onclick="setFilter('book', this)">Книги (EPUB / FB2 / TXT)</button>
+    <button class="pill" onclick="setFilter('pdf', this)">PDF</button>
+    <button class="pill" onclick="setFilter('image', this)">Фото</button>
+  </div>
+  <div class="lib-body">
+    <div id="libGrid" class="lib-grid"></div>
+  </div>
+</div>
+
+<!-- 2. BOOK READER -->
+<div id="viewBook" class="screen">
+  <div class="bar">
+    <div class="bar-group">
+      <button class="btn" onclick="goLibrary()">← Библиотека</button>
+      <div class="title" id="bookTitle"></div>
+    </div>
+    <div class="bar-group">
+      <button class="btn" onclick="openToc()">Оглавление</button>
+      <button class="btn" onclick="changeFont(-2)">A−</button>
+      <button class="btn" onclick="changeFont(2)">A+</button>
+      <button class="btn" onclick="cycleTheme()">Тема</button>
+      <button class="btn" onclick="stepChapter(-1)">←</button>
+      <button class="btn" onclick="stepChapter(1)">→</button>
+    </div>
+  </div>
+  <div id="bookScroll" class="book-scroll theme-sepia">
+    <div id="bookContent" class="book-content"></div>
+  </div>
+</div>
+
+<!-- TOC DRAWER -->
+<div id="tocBg" class="drawer-bg" onclick="if(event.target===this)closeToc()">
+  <div class="drawer">
+    <div style="display:flex;justify-content:space-between;align-items:center">
+      <strong>Оглавление</strong>
+      <button class="btn" onclick="closeToc()">✕</button>
+    </div>
+    <div id="tocList" class="toc-list"></div>
+  </div>
+</div>
+
+<!-- 3. PDF & IMAGE ANNOTATOR -->
+<div id="viewCanvas" class="screen">
+  <div class="bar">
+    <div class="bar-group">
+      <button class="btn" onclick="goLibrary()">← Библиотека</button>
+      <div class="title" id="canvasTitle"></div>
+    </div>
+    <div class="bar-group">
+      <span id="pdfNav" style="display:none;align-items:center;gap:6px">
+        <button class="btn" onclick="stepPdf(-1)">←</button>
+        <span id="pdfPageLbl" style="font-size:14px;min-width:56px;text-align:center">1 / 1</span>
+        <button class="btn" onclick="stepPdf(1)">→</button>
+      </span>
+      <button class="btn" onclick="changeZoom(-0.2)">−</button>
+      <button class="btn" onclick="changeZoom(0.2)">+</button>
+      <button class="btn primary" onclick="exportDoc()">Сохранить</button>
+    </div>
+  </div>
+
+  <div class="toolbar">
+    <button class="btn on" id="t_pan" onclick="setTool('pan')">✋ Просмотр</button>
+    <button class="btn" id="t_pen" onclick="setTool('pen')">✏️ Ручка</button>
+    <button class="btn" id="t_hl" onclick="setTool('hl')">🖍 Маркер</button>
+    <button class="btn" id="t_text" onclick="setTool('text')">T Текст</button>
+    <button class="btn" id="t_check" onclick="setTool('check')">✓</button>
+    <button class="btn" id="t_cross" onclick="setTool('cross')">✕</button>
+    <button class="btn" id="t_circle" onclick="setTool('circle')">○</button>
+    <button class="btn" id="t_eraser" onclick="setTool('eraser')">Ластик</button>
+    <span style="width:1px;height:24px;background:rgba(255,255,255,0.12);margin:0 4px"></span>
+    <span class="swatch active" style="background:#ef4444" onclick="setColor('#ef4444',this)"></span>
+    <span class="swatch" style="background:#2563eb" onclick="setColor('#2563eb',this)"></span>
+    <span class="swatch" style="background:#16a34a" onclick="setColor('#16a34a',this)"></span>
+    <span class="swatch" style="background:#111827" onclick="setColor('#111827',this)"></span>
+    <span class="swatch" style="background:#facc15" onclick="setColor('#facc15',this)"></span>
+    <span class="swatch" style="background:#ffffff" onclick="setColor('#ffffff',this)"></span>
+    <span style="width:1px;height:24px;background:rgba(255,255,255,0.12);margin:0 4px"></span>
+    <button class="btn" id="szBtn" onclick="cycleSize()">Толщина: M</button>
+    <button class="btn" onclick="undoStroke()">↩ Отмена</button>
+    <button class="btn" onclick="clearCanvas()">Очистить</button>
+  </div>
+
+  <div class="canvas-stage" id="canvasStage">
+    <div id="pageWrap" class="page-wrap pan-mode">
+      <img id="bgImg" src="" alt="">
+      <canvas id="drawCanvas"></canvas>
+    </div>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+  let libFilter = 'all';
+  let curDoc = null;
+  let curBook = null;
+  let curChapter = 0;
+  let bookFontSize = 20;
+  const THEMES = ['theme-sepia', 'theme-dark', 'theme-light'];
+  let themeIdx = 0;
+
+  // Canvas / PDF editor state
+  let pdfPage = 0, pdfCount = 1;
+  let zoom = 1.0;
+  let baseW = 800, baseH = 1100;
+  let tool = 'pan';
+  let color = '#ef4444';
+  const SIZES = [{ l: 'S', v: 3 }, { l: 'M', v: 6 }, { l: 'L', v: 12 }];
+  let sizeIdx = 1;
+  let undoStack = [];
+  let drawing = false;
+  let lastPt = null;
+
+  const canvas = document.getElementById('drawCanvas');
+  const ctx = canvas.getContext('2d');
+
+  function toast(msg) {
+    const t = document.getElementById('toast');
+    t.textContent = msg;
+    t.classList.add('show');
+    clearTimeout(window._tt);
+    window._tt = setTimeout(() => t.classList.remove('show'), 2500);
+  }
+
+  function showScreen(id) {
+    document.querySelectorAll('.screen').forEach(s => s.classList.toggle('active', s.id === id));
+  }
+
+  function goLibrary() {
+    if (curDoc && (curDoc.kind === 'pdf' || curDoc.kind === 'image')) saveCurrentOverlay();
+    showScreen('viewLib');
+    refreshLibrary();
+  }
+
+  function pickFile() { if (window.Android) window.Android.pickFile(); }
+  window.onFileImported = (fileName) => { refreshLibrary(); openFile(fileName); };
+  window.onExportDone = () => { toast('Сохранено!'); };
+
+  function setFilter(f, btn) {
+    libFilter = f;
+    document.querySelectorAll('.pill').forEach(p => p.classList.remove('active'));
+    if (btn) btn.classList.add('active');
+    refreshLibrary();
+  }
+
+  function refreshLibrary() {
+    if (!window.Android) return;
+    let items = [];
+    try { items = JSON.parse(window.Android.listLibrary() || '[]'); } catch (e) {}
+    if (libFilter !== 'all') items = items.filter(x => x.kind === libFilter);
+    const grid = document.getElementById('libGrid');
+    grid.innerHTML = '';
+    if (!items.length) {
+      grid.innerHTML = '<div class="empty">Библиотека пуста.<br>Нажмите <b>«+ Открыть файл»</b>, чтобы добавить EPUB, FB2, TXT, PDF или фото.</div>';
+      return;
+    }
+    items.forEach(item => {
+      const ext = (item.name.split('.').pop() || item.kind).toUpperCase().slice(0, 4);
+      const card = document.createElement('div');
+      card.className = 'doc-card';
+      card.innerHTML =
+        '<div class="doc-ico ' + item.kind + '">' + ext + '</div>' +
+        '<div class="doc-info"><div class="doc-name"></div><div class="doc-meta">' + item.sizeKb + ' КБ</div></div>' +
+        '<button class="doc-del" title="Удалить">✕</button>';
+      card.querySelector('.doc-name').textContent = item.name;
+      card.onclick = (e) => {
+        if (e.target.classList.contains('doc-del')) {
+          window.Android.deleteFromLibrary(item.fileName);
+          refreshLibrary();
+          return;
+        }
+        openFile(item.fileName);
+      };
+      grid.appendChild(card);
+    });
+  }
+
+  function openFile(fileName) {
+    toast('Открываю...');
+    setTimeout(() => {
+      const res = JSON.parse(window.Android.openLibraryFile(fileName));
+      if (!res.ok) { toast('Ошибка: ' + (res.error || '')); return; }
+      curDoc = res;
+      if (res.kind === 'book') {
+        curBook = res.book;
+        document.getElementById('bookTitle').textContent = curBook.title || res.name;
+        curChapter = parseInt(localStorage.getItem('ch_' + res.docId) || '0', 10) || 0;
+        if (curChapter >= curBook.chapters.length) curChapter = 0;
+        renderChapter();
+        showScreen('viewBook');
+      } else if (res.kind === 'pdf') {
+        pdfCount = res.pageCount || 1;
+        pdfPage = parseInt(localStorage.getItem('pdf_' + res.docId) || '0', 10) || 0;
+        if (pdfPage >= pdfCount) pdfPage = 0;
+        document.getElementById('canvasTitle').textContent = res.name;
+        document.getElementById('pdfNav').style.display = 'inline-flex';
+        zoom = 1.0;
+        loadPdfPage();
+        showScreen('viewCanvas');
+      } else if (res.kind === 'image') {
+        document.getElementById('canvasTitle').textContent = res.name;
+        document.getElementById('pdfNav').style.display = 'none';
+        zoom = 1.0;
+        setupCanvasImage(res.width, res.height, res.dataUrl, res.overlayUrl || '');
+        showScreen('viewCanvas');
+      }
+    }, 30);
+  }
+
+  // --- Book Reader ---
+  function renderChapter() {
+    if (!curBook || !curBook.chapters.length) return;
+    localStorage.setItem('ch_' + curDoc.docId, String(curChapter));
+    const ch = curBook.chapters[curChapter];
+    document.getElementById('bookContent').innerHTML = ch.html || '';
+    document.getElementById('bookScroll').scrollTop = 0;
+  }
+  function stepChapter(d) {
+    if (!curBook) return;
+    const n = curChapter + d;
+    if (n >= 0 && n < curBook.chapters.length) { curChapter = n; renderChapter(); }
+  }
+  function changeFont(d) {
+    bookFontSize = Math.max(14, Math.min(34, bookFontSize + d));
+    document.getElementById('bookContent').style.fontSize = bookFontSize + 'px';
+  }
+  function cycleTheme() {
+    themeIdx = (themeIdx + 1) % THEMES.length;
+    const sc = document.getElementById('bookScroll');
+    THEMES.forEach(t => sc.classList.remove(t));
+    sc.classList.add(THEMES[themeIdx]);
+  }
+  function openToc() {
+    const list = document.getElementById('tocList');
+    list.innerHTML = '';
+    (curBook ? curBook.chapters : []).forEach((ch, idx) => {
+      const b = document.createElement('button');
+      b.className = 'toc-item' + (idx === curChapter ? ' active' : '');
+      b.textContent = (idx + 1) + '. ' + (ch.title || ('Глава ' + (idx + 1)));
+      b.onclick = () => { curChapter = idx; renderChapter(); closeToc(); };
+      list.appendChild(b);
+    });
+    document.getElementById('tocBg').classList.add('open');
+  }
+  function closeToc() { document.getElementById('tocBg').classList.remove('open'); }
+
+  // --- PDF & Image Editor ---
+  function loadPdfPage() {
+    localStorage.setItem('pdf_' + curDoc.docId, String(pdfPage));
+    document.getElementById('pdfPageLbl').textContent = (pdfPage + 1) + ' / ' + pdfCount;
+    const res = JSON.parse(window.Android.renderPdfPage(pdfPage));
+    if (!res.ok) { toast('Ошибка рендера страницы'); return; }
+    setupCanvasImage(res.width, res.height, res.dataUrl, res.overlayUrl || '');
+  }
+
+  function stepPdf(d) {
+    const n = pdfPage + d;
+    if (n < 0 || n >= pdfCount) return;
+    saveCurrentOverlay();
+    pdfPage = n;
+    loadPdfPage();
+  }
+
+  function setupCanvasImage(w, h, dataUrl, overlayUrl) {
+    baseW = w; baseH = h;
+    canvas.width = w; canvas.height = h;
+    ctx.clearRect(0, 0, w, h);
+    undoStack = [];
+    document.getElementById('bgImg').src = dataUrl;
+    applyZoom();
+    if (overlayUrl) {
+      const im = new Image();
+      im.onload = () => { ctx.drawImage(im, 0, 0, w, h); };
+      im.src = overlayUrl;
+    }
+  }
+
+  function applyZoom() {
+    const stage = document.getElementById('canvasStage');
+    const maxW = Math.max(300, stage.clientWidth - 36);
+    const fitW = Math.min(baseW, maxW) * zoom;
+    const fitH = fitW * (baseH / Math.max(1, baseW));
+    const wrap = document.getElementById('pageWrap');
+    wrap.style.width = Math.round(fitW) + 'px';
+    wrap.style.height = Math.round(fitH) + 'px';
+  }
+  function changeZoom(d) { zoom = Math.max(0.5, Math.min(3.0, zoom + d)); applyZoom(); }
+
+  function setTool(t) {
+    tool = t;
+    ['pan','pen','hl','text','check','cross','circle','eraser'].forEach(k => {
+      const el = document.getElementById('t_' + k);
+      if (el) el.classList.toggle('on', k === t);
+    });
+    document.getElementById('pageWrap').classList.toggle('pan-mode', t === 'pan');
+  }
+  function setColor(c, el) {
+    color = c;
+    document.querySelectorAll('.swatch').forEach(s => s.classList.remove('active'));
+    if (el) el.classList.add('active');
+  }
+  function cycleSize() {
+    sizeIdx = (sizeIdx + 1) % SIZES.length;
+    document.getElementById('szBtn').textContent = 'Толщина: ' + SIZES[sizeIdx].l;
+  }
+
+  function pushUndo() {
+    if (undoStack.length >= 20) undoStack.shift();
+    undoStack.push(canvas.toDataURL('image/png'));
+  }
+  function undoStroke() {
+    if (!undoStack.length) return;
+    const prev = undoStack.pop();
+    const im = new Image();
+    im.onload = () => {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(im, 0, 0);
+      saveCurrentOverlay();
+    };
+    im.src = prev;
+  }
+  function clearCanvas() {
+    pushUndo();
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    saveCurrentOverlay();
+  }
+
+  function overlayKey() { return curDoc && curDoc.kind === 'pdf' ? ('p' + pdfPage) : 'img'; }
+  function saveCurrentOverlay() {
+    if (!curDoc || !window.Android) return;
+    window.Android.saveOverlay(overlayKey(), canvas.toDataURL('image/png'));
+  }
+
+  function canvasPt(e) {
+    const r = canvas.getBoundingClientRect();
+    const cx = e.touches ? e.touches[0].clientX : e.clientX;
+    const cy = e.touches ? e.touches[0].clientY : e.clientY;
+    return {
+      x: (cx - r.left) * (canvas.width / Math.max(1, r.width)),
+      y: (cy - r.top) * (canvas.height / Math.max(1, r.height))
+    };
+  }
+
+  function onDown(e) {
+    if (tool === 'pan') return;
+    e.preventDefault();
+    const pt = canvasPt(e);
+    pushUndo();
+    const sz = SIZES[sizeIdx].v;
+    if (tool === 'text') {
+      const txt = prompt('Введите текст:');
+      if (txt && txt.trim()) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.fillStyle = color;
+        ctx.font = 'bold ' + (sz * 6 + 18) + 'px sans-serif';
+        ctx.fillText(txt.trim(), pt.x, pt.y);
+        ctx.restore();
+        saveCurrentOverlay();
+      } else { undoStack.pop(); }
+      return;
+    }
+    if (tool === 'check' || tool === 'cross' || tool === 'circle') {
+      ctx.save();
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.strokeStyle = color;
+      ctx.lineWidth = sz * 1.4;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      const r = sz * 5 + 14;
+      ctx.beginPath();
+      if (tool === 'check') {
+        ctx.moveTo(pt.x - r * 0.7, pt.y);
+        ctx.lineTo(pt.x - r * 0.15, pt.y + r * 0.65);
+        ctx.lineTo(pt.x + r * 0.85, pt.y - r * 0.65);
+      } else if (tool === 'cross') {
+        ctx.moveTo(pt.x - r * 0.6, pt.y - r * 0.6);
+        ctx.lineTo(pt.x + r * 0.6, pt.y + r * 0.6);
+        ctx.moveTo(pt.x + r * 0.6, pt.y - r * 0.6);
+        ctx.lineTo(pt.x - r * 0.6, pt.y + r * 0.6);
+      } else {
+        ctx.arc(pt.x, pt.y, r, 0, Math.PI * 2);
+      }
+      ctx.stroke();
+      ctx.restore();
+      saveCurrentOverlay();
+      return;
+    }
+    drawing = true;
+    lastPt = pt;
+  }
+
+  function onMove(e) {
+    if (!drawing || tool === 'pan') return;
+    e.preventDefault();
+    const pt = canvasPt(e);
+    const sz = SIZES[sizeIdx].v;
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    if (tool === 'eraser') {
+      ctx.globalCompositeOperation = 'destination-out';
+      ctx.lineWidth = sz * 4;
+    } else if (tool === 'hl') {
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.strokeStyle = color;
+      ctx.globalAlpha = 0.28;
+      ctx.lineWidth = sz * 4.5;
+    } else {
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.strokeStyle = color;
+      ctx.lineWidth = sz;
+    }
+    ctx.beginPath();
+    ctx.moveTo(lastPt.x, lastPt.y);
+    ctx.lineTo(pt.x, pt.y);
+    ctx.stroke();
+    ctx.restore();
+    lastPt = pt;
+  }
+
+  function onUp() {
+    if (!drawing) return;
+    drawing = false;
+    lastPt = null;
+    saveCurrentOverlay();
+  }
+
+  canvas.addEventListener('pointerdown', onDown);
+  canvas.addEventListener('pointermove', onMove);
+  window.addEventListener('pointerup', onUp);
+
+  function exportDoc() {
+    if (!curDoc || !window.Android) return;
+    saveCurrentOverlay();
+    toast('Подготавливаю файл для сохранения...');
+    setTimeout(() => {
+      const res = curDoc.kind === 'pdf'
+        ? JSON.parse(window.Android.exportAnnotatedPdf())
+        : JSON.parse(window.Android.exportAnnotatedImage(canvas.toDataURL('image/png')));
+      if (!res.ok) toast('Ошибка экспорта: ' + (res.error || ''));
+    }, 50);
+  }
+
+  window.addEventListener('DOMContentLoaded', refreshLibrary);
+</script>
+</body>
+</html>

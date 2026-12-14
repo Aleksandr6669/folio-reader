@@ -1,0 +1,286 @@
+package com.custom.folioreader;
+
+import android.util.Base64;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.InputStream;
+import java.nio.ByteBuffer;
+import java.nio.charset.Charset;
+import java.nio.charset.CharsetDecoder;
+import java.nio.charset.CodingErrorAction;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
+
+public class BookParser {
+
+    public static JSONObject parseBook(File file, String displayName) throws Exception {
+        String lower = displayName.toLowerCase();
+        if (lower.endsWith(".epub")) {
+            return parseEpub(file, displayName);
+        } else if (lower.endsWith(".fb2.zip")) {
+            return parseFb2Zip(file, displayName);
+        } else if (lower.endsWith(".fb2")) {
+            return parseFb2Bytes(readFile(file), displayName);
+        } else {
+            return parsePlainText(readFile(file), displayName);
+        }
+    }
+
+    private static byte[] readAll(InputStream is) throws Exception {
+        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+        byte[] buf = new byte[8192];
+        int n;
+        while ((n = is.read(buf)) > 0) bos.write(buf, 0, n);
+        return bos.toByteArray();
+    }
+
+    private static byte[] readFile(File f) throws Exception {
+        try (FileInputStream fis = new FileInputStream(f)) {
+            return readAll(fis);
+        }
+    }
+
+    private static String decodeSmart(byte[] bytes) {
+        try {
+            CharsetDecoder dec = StandardCharsets.UTF_8.newDecoder()
+                    .onMalformedInput(CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(CodingErrorAction.REPORT);
+            return dec.decode(ByteBuffer.wrap(bytes)).toString();
+        } catch (Exception e) {
+            try {
+                return new String(bytes, Charset.forName("windows-1251"));
+            } catch (Exception ex) {
+                return new String(bytes, StandardCharsets.UTF_8);
+            }
+        }
+    }
+
+    private static String escapeHtml(String s) {
+        return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
+    }
+
+    private static JSONObject parsePlainText(byte[] bytes, String displayName) throws Exception {
+        String text = decodeSmart(bytes);
+        String[] paras = text.split("\\r?\\n\\s*\\r?\\n");
+        StringBuilder html = new StringBuilder();
+        for (String p : paras) {
+            String trimmed = p.trim();
+            if (trimmed.isEmpty()) continue;
+            html.append("<p>").append(escapeHtml(trimmed).replace("\n", "<br>")).append("</p>");
+        }
+        JSONObject ch = new JSONObject();
+        ch.put("title", displayName);
+        ch.put("html", html.toString());
+        JSONArray chapters = new JSONArray();
+        chapters.put(ch);
+
+        JSONObject out = new JSONObject();
+        out.put("title", displayName.replaceFirst("\\.[^.]+$", ""));
+        out.put("chapters", chapters);
+        return out;
+    }
+
+    private static JSONObject parseFb2Zip(File file, String displayName) throws Exception {
+        try (ZipFile zf = new ZipFile(file)) {
+            java.util.Enumeration<? extends ZipEntry> en = zf.entries();
+            while (en.hasMoreElements()) {
+                ZipEntry ze = en.nextElement();
+                if (!ze.isDirectory() && ze.getName().toLowerCase().endsWith(".fb2")) {
+                    try (InputStream is = zf.getInputStream(ze)) {
+                        return parseFb2Bytes(readAll(is), displayName);
+                    }
+                }
+            }
+        }
+        throw new IllegalArgumentException("В архиве не найден файл .fb2");
+    }
+
+    private static JSONObject parseFb2Bytes(byte[] bytes, String displayName) throws Exception {
+        String xml = decodeSmart(bytes);
+        String title = displayName.replaceFirst("\\.fb2(\\.zip)?$", "");
+        Matcher mt = Pattern.compile("<book-title[^>]*>(.*?)</book-title>", Pattern.DOTALL | Pattern.CASE_INSENSITIVE).matcher(xml);
+        if (mt.find()) {
+            String t = mt.group(1).replaceAll("<[^>]+>", "").trim();
+            if (!t.isEmpty()) title = t;
+        }
+
+        // Extract body
+        Matcher mb = Pattern.compile("<body[^>]*>(.*?)</body>", Pattern.DOTALL | Pattern.CASE_INSENSITIVE).matcher(xml);
+        String body = mb.find() ? mb.group(1) : xml;
+
+        // Convert FB2 tags to clean HTML
+        String html = body
+                .replaceAll("(?is)<title[^>]*>(.*?)</title>", "<h2>$1</h2>")
+                .replaceAll("(?is)<subtitle[^>]*>(.*?)</subtitle>", "<h3>$1</h3>")
+                .replaceAll("(?is)<emphasis[^>]*>(.*?)</emphasis>", "<em>$1</em>")
+                .replaceAll("(?is)<empty-line\\s*/>", "<br>")
+                .replaceAll("(?is)<section[^>]*>", "<div class='fb-sec'>")
+                .replaceAll("(?is)</section>", "</div>");
+
+        JSONArray chapters = new JSONArray();
+        JSONObject ch = new JSONObject();
+        ch.put("title", title);
+        ch.put("html", html);
+        chapters.put(ch);
+
+        JSONObject out = new JSONObject();
+        out.put("title", title);
+        out.put("chapters", chapters);
+        return out;
+    }
+
+    private static JSONObject parseEpub(File file, String displayName) throws Exception {
+        try (ZipFile zf = new ZipFile(file)) {
+            // 1. Find OPF path from META-INF/container.xml
+            String opfPath = null;
+            ZipEntry contEntry = zf.getEntry("META-INF/container.xml");
+            if (contEntry != null) {
+                String cont = new String(readAll(zf.getInputStream(contEntry)), StandardCharsets.UTF_8);
+                Matcher m = Pattern.compile("full-path=[\"']([^\"']+)[\"']").matcher(cont);
+                if (m.find()) opfPath = m.group(1);
+            }
+            if (opfPath == null) {
+                java.util.Enumeration<? extends ZipEntry> en = zf.entries();
+                while (en.hasMoreElements()) {
+                    ZipEntry ze = en.nextElement();
+                    if (ze.getName().toLowerCase().endsWith(".opf")) {
+                        opfPath = ze.getName();
+                        break;
+                    }
+                }
+            }
+            if (opfPath == null) throw new IllegalArgumentException("Не найден OPF внутри EPUB");
+
+            String baseDir = "";
+            int slash = opfPath.lastIndexOf('/');
+            if (slash >= 0) baseDir = opfPath.substring(0, slash + 1);
+
+            String opf = new String(readAll(zf.getInputStream(zf.getEntry(opfPath))), StandardCharsets.UTF_8);
+
+            // Title
+            String title = displayName.replaceFirst("\\.epub$", "");
+            Matcher mt = Pattern.compile("<dc:title[^>]*>(.*?)</dc:title>", Pattern.DOTALL | Pattern.CASE_INSENSITIVE).matcher(opf);
+            if (mt.find()) {
+                String t = mt.group(1).replaceAll("<[^>]+>", "").trim();
+                if (!t.isEmpty()) title = t;
+            }
+
+            // Manifest id -> href
+            Map<String, String> idToHref = new HashMap<>();
+            Matcher mm = Pattern.compile("<item\\s+[^>]+>", Pattern.CASE_INSENSITIVE).matcher(opf);
+            while (mm.find()) {
+                String tag = mm.group(0);
+                Matcher mid = Pattern.compile("id=[\"']([^\"']+)[\"']").matcher(tag);
+                Matcher mhref = Pattern.compile("href=[\"']([^\"']+)[\"']").matcher(tag);
+                if (mid.find() && mhref.find()) {
+                    idToHref.put(mid.group(1), mhref.group(1));
+                }
+            }
+
+            // Spine order
+            List<String> spineHrefs = new ArrayList<>();
+            Matcher ms = Pattern.compile("<itemref\\s+[^>]*idref=[\"']([^\"']+)[\"'][^>]*>", Pattern.CASE_INSENSITIVE).matcher(opf);
+            while (ms.find()) {
+                String href = idToHref.get(ms.group(1));
+                if (href != null) spineHrefs.add(href);
+            }
+
+            JSONArray chapters = new JSONArray();
+            int chIdx = 1;
+            for (String href : spineHrefs) {
+                String fullPath = baseDir + href;
+                ZipEntry ze = zf.getEntry(fullPath);
+                if (ze == null) ze = zf.getEntry(href);
+                if (ze == null) continue;
+                String raw = decodeSmart(readAll(zf.getInputStream(ze)));
+
+                // Extract body content
+                Matcher mb = Pattern.compile("<body[^>]*>(.*?)</body>", Pattern.DOTALL | Pattern.CASE_INSENSITIVE).matcher(raw);
+                String body = mb.find() ? mb.group(1) : raw;
+                body = body.replaceAll("(?is)<script[^>]*>.*?</script>", "")
+                           .replaceAll("(?is)<style[^>]*>.*?</style>", "");
+
+                // Extract chapter title if present
+                String chTitle = "Глава " + chIdx;
+                Matcher mh = Pattern.compile("<h[1-3][^>]*>(.*?)</h[1-3]>", Pattern.DOTALL | Pattern.CASE_INSENSITIVE).matcher(body);
+                if (mh.find()) {
+                    String ht = mh.group(1).replaceAll("<[^>]+>", "").replaceAll("\\s+", " ").trim();
+                    if (!ht.isEmpty() && ht.length() <= 60) chTitle = ht;
+                }
+
+                // Inline small images (<= 512KB) as base64 data URIs
+                String chDir = "";
+                int cs = fullPath.lastIndexOf('/');
+                if (cs >= 0) chDir = fullPath.substring(0, cs + 1);
+                body = inlineEpubImages(zf, chDir, body);
+
+                JSONObject ch = new JSONObject();
+                ch.put("title", chTitle);
+                ch.put("html", body);
+                chapters.put(ch);
+                chIdx++;
+            }
+
+            JSONObject out = new JSONObject();
+            out.put("title", title);
+            out.put("chapters", chapters);
+            return out;
+        }
+    }
+
+    private static String inlineEpubImages(ZipFile zf, String chDir, String html) {
+        Matcher m = Pattern.compile("<img([^>]+)src=[\"']([^\"']+)[\"']", Pattern.CASE_INSENSITIVE).matcher(html);
+        StringBuffer sb = new StringBuffer();
+        while (m.find()) {
+            String before = m.group(1);
+            String src = m.group(2);
+            String replacement = m.group(0);
+            if (!src.startsWith("data:") && !src.startsWith("http")) {
+                try {
+                    String resolved = normalizePath(chDir + src);
+                    ZipEntry ze = zf.getEntry(resolved);
+                    if (ze != null && ze.getSize() < 600 * 1024) {
+                        byte[] imgBytes = readAll(zf.getInputStream(ze));
+                        String mime = src.toLowerCase().endsWith(".png") ? "image/png" : "image/jpeg";
+                        String b64 = Base64.encodeToString(imgBytes, Base64.NO_WRAP);
+                        replacement = "<img" + before + "src=\"data:" + mime + ";base64," + b64 + "\"";
+                    }
+                } catch (Exception ignored) {}
+            }
+            m.appendReplacement(sb, Matcher.quoteReplacement(replacement));
+        }
+        m.appendTail(sb);
+        return sb.toString();
+    }
+
+    private static String normalizePath(String p) {
+        String[] parts = p.split("/");
+        List<String> stack = new ArrayList<>();
+        for (String part : parts) {
+            if (part.isEmpty() || ".".equals(part)) continue;
+            if ("..".equals(part)) {
+                if (!stack.isEmpty()) stack.remove(stack.size() - 1);
+            } else {
+                stack.add(part);
+            }
+        }
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < stack.size(); i++) {
+            if (i > 0) sb.append('/');
+            sb.append(stack.get(i));
+        }
+        return sb.toString();
+    }
+}
