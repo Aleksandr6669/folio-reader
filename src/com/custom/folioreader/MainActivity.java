@@ -79,9 +79,12 @@ public class MainActivity extends Activity {
 
     // PDF / Image Reader & Annotator
     private AnnotateView annotateView;
-    private LinearLayout canvasTopPill, canvasEditTopPill, canvasReadBotPill;
+    private LinearLayout canvasTopPill, canvasEditTopPill, canvasReadBotPill, elementBar;
     private HorizontalScrollView canvasBotDock;
     private TextView canvasTitleTxt, canvasEditTitleTxt, pdfPageLbl;
+    private android.widget.EditText inlineEdit;
+    private Button elemFontBtn;
+    private boolean updatingInlineEdit = false;
     private final List<Button> toolButtons = new ArrayList<>();
     private final float[] SIZES = {1.5f, 3f, 5f, 8f, 13f};
     private final String[] SIZE_LABELS = {"XXS", "XS", "S", "M", "L"};
@@ -868,6 +871,101 @@ public class MainActivity extends Activity {
 
         editActScroll.addView(editTopRow);
         canvasEditTopPill.addView(editActScroll);
+
+        // Row 3 (shown ONLY when a text or stamp element is selected — live inline editing above keyboard!)
+        elementBar = new LinearLayout(this);
+        elementBar.setOrientation(LinearLayout.VERTICAL);
+        elementBar.setPadding(0, dp(8), 0, 0);
+
+        inlineEdit = new android.widget.EditText(this);
+        inlineEdit.setHint(tr("Введите текст (виден сразу на странице)...", "Type text (live on page)..."));
+        inlineEdit.setHintTextColor(Color.parseColor("#8E8E93"));
+        inlineEdit.setTextColor(Color.WHITE);
+        inlineEdit.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
+        inlineEdit.setSingleLine(true);
+        inlineEdit.setBackground(pillBg(Color.parseColor("#2A2D38"), 10, Color.argb(45, 255, 255, 255)));
+        inlineEdit.setPadding(dp(12), dp(8), dp(12), dp(8));
+        inlineEdit.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int st, int c, int a) {}
+            @Override public void onTextChanged(CharSequence s, int st, int b, int c) {
+                if (!updatingInlineEdit) annotateView.updateSelectedText(s.toString());
+            }
+            @Override public void afterTextChanged(android.text.Editable s) {}
+        });
+        LinearLayout.LayoutParams ieLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ieLp.bottomMargin = dp(6);
+        elementBar.addView(inlineEdit, ieLp);
+
+        LinearLayout elemProps = new LinearLayout(this);
+        elemProps.setOrientation(LinearLayout.HORIZONTAL);
+        elemProps.setGravity(Gravity.CENTER_VERTICAL);
+
+        final String[] fontNames = {"Sans", "Bold", "Курсив", "Serif"};
+        final int[] curFont = {0};
+        elemFontBtn = makeBtn("Шрифт: Sans", Color.parseColor("#2A2D38"), Color.WHITE);
+        LinearLayout.LayoutParams efLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        efLp.rightMargin = dp(6);
+        elemFontBtn.setLayoutParams(efLp);
+        elemFontBtn.setOnClickListener(v -> {
+            curFont[0] = (curFont[0] + 1) % fontNames.length;
+            elemFontBtn.setText(tr("Шрифт: ", "Font: ") + fontNames[curFont[0]]);
+            annotateView.updateSelectedFont(curFont[0]);
+        });
+        elemProps.addView(elemFontBtn);
+
+        Button eSm = makeBtn("A−", Color.parseColor("#2A2D38"), Color.WHITE);
+        LinearLayout.LayoutParams esmLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        esmLp.rightMargin = dp(6);
+        eSm.setLayoutParams(esmLp);
+        eSm.setOnClickListener(v -> annotateView.changeSelectedSize(-4f));
+        elemProps.addView(eSm);
+
+        Button eLg = makeBtn("A+", Color.parseColor("#2A2D38"), Color.WHITE);
+        LinearLayout.LayoutParams elgLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        elgLp.rightMargin = dp(6);
+        eLg.setLayoutParams(elgLp);
+        eLg.setOnClickListener(v -> annotateView.changeSelectedSize(4f));
+        elemProps.addView(eLg);
+
+        Button eOk = makeBtn("✓", Color.parseColor("#16A34A"), Color.WHITE);
+        eOk.setOnClickListener(v -> {
+            hideKeyboard();
+            annotateView.deselectElement();
+        });
+        elemProps.addView(eOk);
+
+        elementBar.addView(elemProps);
+        elementBar.setVisibility(View.GONE);
+        canvasEditTopPill.addView(elementBar);
+
+        annotateView.setElementListener((item, reqKb) -> {
+            if (item == null) {
+                elementBar.setVisibility(View.GONE);
+                hideKeyboard();
+                return;
+            }
+            elementBar.setVisibility(View.VISIBLE);
+            boolean isText = (item.type == AnnotateView.TOOL_TEXT);
+            inlineEdit.setVisibility(isText ? View.VISIBLE : View.GONE);
+            elemFontBtn.setVisibility(isText ? View.VISIBLE : View.GONE);
+            if (isText) {
+                curFont[0] = item.fontIdx;
+                elemFontBtn.setText(tr("Шрифт: ", "Font: ") + fontNames[item.fontIdx % fontNames.length]);
+                updatingInlineEdit = true;
+                inlineEdit.setText(item.text);
+                inlineEdit.setSelection(inlineEdit.getText().length());
+                updatingInlineEdit = false;
+                if (reqKb) {
+                    inlineEdit.requestFocus();
+                    android.view.inputmethod.InputMethodManager imm =
+                            (android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+                    if (imm != null) imm.showSoftInput(inlineEdit, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT);
+                }
+            } else {
+                hideKeyboard();
+            }
+        });
+
         canvasEditTopPill.setVisibility(View.GONE);
         canvasView.addView(canvasEditTopPill, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP));
@@ -1221,29 +1319,92 @@ public class MainActivity extends Activity {
         renderCurrentImage();
     }
 
+    private void hideKeyboard() {
+        if (inlineEdit != null) {
+            android.view.inputmethod.InputMethodManager imm =
+                    (android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+            if (imm != null) imm.hideSoftInputFromWindow(inlineEdit.getWindowToken(), 0);
+            inlineEdit.clearFocus();
+        }
+    }
+
     private void showSaveDialog() {
+        hideKeyboard();
         AppleSheet sheet = new AppleSheet(root, tr("Сохранение и экспорт", "Save & Export"));
         sheet.addActionRow(tr("💾 Сохранить пометки (в отдельный файл)", "💾 Save Notes (separate file)"), Color.WHITE, () -> {
             saveCurrentOverlay();
             sheet.dismiss();
         });
-        if ("pdf".equals(currentKind)) {
-            sheet.addActionRow(tr("📄 Экспорт: PDF-файл (с пометками)", "📄 Export: PDF File (with notes)"), Color.parseColor("#0A84FF"), () -> {
-                sheet.dismiss();
-                exportCurrentDoc();
-            });
-        } else if ("image".equals(currentKind)) {
-            sheet.addActionRow(tr("🖼 Экспорт: Фото (PNG, с пометками)", "🖼 Export: Photo (PNG, with notes)"), Color.parseColor("#0A84FF"), () -> {
-                sheet.dismiss();
-                exportCurrentDoc();
-            });
-        }
+        sheet.addActionRow(tr("📄 Экспорт в PDF (с пометками)", "📄 Export to PDF (with notes)"), Color.parseColor("#0A84FF"), () -> {
+            sheet.dismiss();
+            exportAsPdf();
+        });
         sheet.addActionRow(tr("🖼 Экспорт: Эта страница как картинка (PNG)", "🖼 Export: Current Page as Image (PNG)"), Color.parseColor("#0A84FF"), () -> {
             sheet.dismiss();
             exportScreenshot(annotateView.captureScreenshot());
         });
         sheet.addActionRow(tr("Отмена", "Cancel"), Color.parseColor("#8E8E93"), sheet::dismiss);
         sheet.show();
+    }
+
+    private void exportAsPdf() {
+        saveCurrentOverlay();
+        new Thread(() -> {
+            try {
+                PdfDocument outDoc = new PdfDocument();
+                if ("pdf".equals(currentKind) && pdfRenderer != null) {
+                    int count = pdfRenderer.getPageCount();
+                    for (int i = 0; i < count; i++) {
+                        PdfRenderer.Page page = pdfRenderer.openPage(i);
+                        int pw = page.getWidth(), ph = page.getHeight();
+                        float scale = Math.min(2.0f, 1600f / Math.max(1, pw));
+                        Bitmap pb = Bitmap.createBitmap(Math.round(pw * scale), Math.round(ph * scale), Bitmap.Config.ARGB_8888);
+                        pb.eraseColor(Color.WHITE);
+                        page.render(pb, null, null, PdfRenderer.Page.RENDER_MODE_FOR_PRINT);
+                        page.close();
+
+                        PdfDocument.Page outPage = outDoc.startPage(new PdfDocument.PageInfo.Builder(pw, ph, i + 1).create());
+                        Canvas c = outPage.getCanvas();
+                        c.drawBitmap(pb, null, new Rect(0, 0, pw, ph), new Paint(Paint.FILTER_BITMAP_FLAG));
+                        pb.recycle();
+
+                        File ov = new File(overlayDir(), currentDocId + "_p" + i + ".png");
+                        if (ov.exists()) {
+                            Bitmap ob = BitmapFactory.decodeFile(ov.getAbsolutePath());
+                            if (ob != null) {
+                                c.drawBitmap(ob, null, new Rect(0, 0, pw, ph), new Paint(Paint.FILTER_BITMAP_FLAG));
+                                ob.recycle();
+                            }
+                        }
+                        outDoc.finishPage(outPage);
+                    }
+                } else {
+                    // Photo or Book page -> convert cleanly to PDF!
+                    Bitmap comp = annotateView.captureScreenshot();
+                    if (comp == null) { outDoc.close(); return; }
+                    int pw = comp.getWidth(), ph = comp.getHeight();
+                    PdfDocument.Page outPage = outDoc.startPage(new PdfDocument.PageInfo.Builder(pw, ph, 1).create());
+                    outPage.getCanvas().drawBitmap(comp, 0, 0, new Paint(Paint.FILTER_BITMAP_FLAG));
+                    outDoc.finishPage(outPage);
+                    comp.recycle();
+                }
+                File tmp = new File(getCacheDir(), "export.pdf");
+                try (FileOutputStream fos = new FileOutputStream(tmp)) { outDoc.writeTo(fos); }
+                outDoc.close();
+                pendingExportFile = tmp;
+                String base = currentName != null ? currentName.replaceFirst("\\.[^.]+$", "") : "document";
+                String suggested = base + "_edited.pdf";
+                runOnUiThread(() -> {
+                    Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                    i.addCategory(Intent.CATEGORY_OPENABLE);
+                    i.setType("application/pdf");
+                    i.putExtra(Intent.EXTRA_TITLE, suggested);
+                    startActivityForResult(i, REQ_SAVE_PDF);
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> Toast.makeText(this, "Ошибка PDF: " + e.getMessage(), Toast.LENGTH_LONG).show());
+            }
+        }).start();
     }
 
     private void exportScreenshot(Bitmap bmp) {
