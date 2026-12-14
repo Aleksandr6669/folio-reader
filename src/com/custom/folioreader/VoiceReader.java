@@ -282,14 +282,47 @@ public class VoiceReader {
     private void speakOnline(String rawText, String lang, int mySession) {
         List<int[]> spans = splitChunkSpans(rawText, 195);
         new Thread(() -> {
+            java.util.concurrent.ExecutorService prefetchPool = java.util.concurrent.Executors.newFixedThreadPool(2);
+            List<java.util.concurrent.Future<File>> futures = new ArrayList<>();
+            List<int[]> activeSpans = new ArrayList<>();
             try {
-                for (int i = 0; i < spans.size(); i++) {
+                // Filter non-empty chunks first
+                List<String> texts = new ArrayList<>();
+                for (int[] sp : spans) {
+                    String chunk = cleanForSpeech(rawText.substring(sp[0], sp[1]));
+                    if (!chunk.isEmpty()) {
+                        activeSpans.add(sp);
+                        texts.add(chunk);
+                    }
+                }
+                if (activeSpans.isEmpty()) {
+                    if (mySession == sessionId && playing) {
+                        mainHandler.post(() -> {
+                            if (mySession == sessionId && playing && listener != null) listener.onPageFinished();
+                        });
+                    }
+                    return;
+                }
+
+                // Prefetch first 2 chunks immediately in parallel
+                int prefetched = 0;
+                while (prefetched < Math.min(2, texts.size())) {
+                    final String cText = texts.get(prefetched);
+                    futures.add(prefetchPool.submit(() -> downloadOnlineTts(cText, lang)));
+                    prefetched++;
+                }
+
+                for (int i = 0; i < activeSpans.size(); i++) {
                     if (mySession != sessionId || !playing) return;
-                    final int sIdx = spans.get(i)[0];
-                    final int eIdx = spans.get(i)[1];
-                    String chunk = cleanForSpeech(rawText.substring(sIdx, eIdx));
-                    if (chunk.isEmpty()) continue;
-                    File mp3 = downloadOnlineTts(chunk, lang);
+                    // Keep 2 chunks ahead prefetched at all times!
+                    while (prefetched < Math.min(i + 3, texts.size())) {
+                        final String cText = texts.get(prefetched);
+                        futures.add(prefetchPool.submit(() -> downloadOnlineTts(cText, lang)));
+                        prefetched++;
+                    }
+                    final int sIdx = activeSpans.get(i)[0];
+                    final int eIdx = activeSpans.get(i)[1];
+                    File mp3 = futures.get(i).get();
                     if (mySession != sessionId || !playing) {
                         if (mp3 != null) mp3.delete();
                         return;
@@ -320,6 +353,8 @@ public class VoiceReader {
                 synchronized (mediaLock) {
                     if (mySession == sessionId && playing) speakDevice(cleanForSpeech(rawText), lang, mySession);
                 }
+            } finally {
+                prefetchPool.shutdownNow();
             }
         }).start();
     }
@@ -483,7 +518,7 @@ public class VoiceReader {
                         mediaPlayer.setPlaybackParams(mediaPlayer.getPlaybackParams().setSpeed(speed));
                     } catch (Exception ignored) {}
                 }
-                try { Thread.sleep(120); } catch (InterruptedException ignored) {}
+                try { Thread.sleep(20); } catch (InterruptedException ignored) {}
                 if (mySession == sessionId && playing) {
                     mediaPlayer.setVolume(0.82f, 0.82f);
                     mediaPlayer.start();
