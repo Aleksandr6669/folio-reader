@@ -267,19 +267,24 @@ public class VoiceReader {
         if (!voiceSet) {
             tts.setLanguage("ru".equals(lang) ? new Locale("ru", "RU") : Locale.US);
         }
+        String cleaned = cleanForSpeech(text);
+        if (cleaned.isEmpty()) {
+            mainHandler.post(() -> { if (playing && listener != null) listener.onPageFinished(); });
+            return;
+        }
         tts.setSpeechRate(speed);
-        tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "page_" + mySession);
+        tts.speak(cleaned, TextToSpeech.QUEUE_FLUSH, null, "page_" + mySession);
     }
 
     private void speakOnline(String rawText, String lang, int mySession) {
-        List<int[]> spans = splitChunkSpans(rawText, 165);
+        List<int[]> spans = splitChunkSpans(rawText, 195);
         new Thread(() -> {
             try {
                 for (int i = 0; i < spans.size(); i++) {
                     if (mySession != sessionId || !playing) return;
                     final int sIdx = spans.get(i)[0];
                     final int eIdx = spans.get(i)[1];
-                    String chunk = rawText.substring(sIdx, eIdx).replaceAll("\\s+", " ").trim();
+                    String chunk = cleanForSpeech(rawText.substring(sIdx, eIdx));
                     if (chunk.isEmpty()) continue;
                     File mp3 = downloadOnlineTts(chunk, lang);
                     if (mySession != sessionId || !playing) {
@@ -289,7 +294,7 @@ public class VoiceReader {
                     if (mp3 == null) {
                         synchronized (mediaLock) {
                             if (mySession == sessionId && playing) {
-                                speakDevice(rawText.substring(sIdx), lang, mySession);
+                                speakDevice(cleanForSpeech(rawText.substring(sIdx)), lang, mySession);
                             }
                         }
                         return;
@@ -310,12 +315,28 @@ public class VoiceReader {
                 }
             } catch (Exception e) {
                 synchronized (mediaLock) {
-                    if (mySession == sessionId && playing) speakDevice(rawText, lang, mySession);
+                    if (mySession == sessionId && playing) speakDevice(cleanForSpeech(rawText), lang, mySession);
                 }
             }
         }).start();
     }
 
+    /** Removes decorative dividers (***, ---, ___, •••) while keeping punctuation for natural intonation. */
+    private static String cleanForSpeech(String s) {
+        if (s == null) return "";
+        String c = s.replaceAll("[\\*\\u2022\\u25CF\\u25AA\\u2605\\u273B\\u273D\\u274B~_=+#]{2,}", " ");
+        c = c.replaceAll("(?m)^\\s*[\\*\\-\\u2014\\u2013_=•·\\s]{2,}\\s*$", " ");
+        c = c.replaceAll("[\\*#•·~]", " ");
+        c = c.replaceAll("\\s+", " ").trim();
+        // Skip if only punctuation/symbols remain (no letters or digits)
+        boolean hasWord = false;
+        for (int i = 0; i < c.length(); i++) {
+            if (Character.isLetterOrDigit(c.charAt(i))) { hasWord = true; break; }
+        }
+        return hasWord ? c : "";
+    }
+
+    /** Splits text strictly by full sentences; only splits at comma/semicolon/dash if a sentence exceeds maxLen. */
     private static List<int[]> splitChunkSpans(String text, int maxLen) {
         List<int[]> res = new ArrayList<>();
         int n = text.length();
@@ -323,22 +344,53 @@ public class VoiceReader {
         while (i < n) {
             while (i < n && Character.isWhitespace(text.charAt(i))) i++;
             if (i >= n) break;
-            int end = Math.min(n, i + maxLen);
-            if (end < n) {
-                int best = -1;
-                for (int j = end; j > i + 25; j--) {
-                    char c = text.charAt(j - 1);
-                    if (c == '.' || c == '!' || c == '?' || c == '…' || c == '\n') { best = j; break; }
-                }
-                if (best < 0) {
-                    for (int j = end; j > i + 10; j--) {
-                        if (Character.isWhitespace(text.charAt(j))) { best = j; break; }
+
+            // Find end of current sentence
+            int sentEnd = i;
+            while (sentEnd < n) {
+                char c = text.charAt(sentEnd);
+                sentEnd++;
+                if (c == '.' || c == '!' || c == '?' || c == '…' || c == '\n') {
+                    // Consume trailing quotes/brackets/ellipsis
+                    while (sentEnd < n) {
+                        char nx = text.charAt(sentEnd);
+                        if (nx == '.' || nx == '!' || nx == '?' || nx == '»' || nx == '"' || nx == ')' || nx == '”') {
+                            sentEnd++;
+                        } else break;
                     }
+                    break;
                 }
-                if (best > i) end = best;
             }
-            res.add(new int[]{i, end});
-            i = end;
+
+            // If sentence fits within maxLen, emit as ONE intact sentence!
+            if (sentEnd - i <= maxLen) {
+                res.add(new int[]{i, sentEnd});
+                i = sentEnd;
+            } else {
+                // Sentence is longer than maxLen: split cleanly at clause boundary (, ; : —)
+                int subStart = i;
+                while (subStart < sentEnd) {
+                    while (subStart < sentEnd && Character.isWhitespace(text.charAt(subStart))) subStart++;
+                    if (subStart >= sentEnd) break;
+                    int subEnd = Math.min(sentEnd, subStart + maxLen);
+                    if (subEnd < sentEnd) {
+                        int clause = -1;
+                        for (int j = subEnd; j > subStart + 30; j--) {
+                            char c = text.charAt(j - 1);
+                            if (c == ',' || c == ';' || c == ':' || c == '—' || c == '–') { clause = j; break; }
+                        }
+                        if (clause < 0) {
+                            for (int j = subEnd; j > subStart + 15; j--) {
+                                if (Character.isWhitespace(text.charAt(j))) { clause = j; break; }
+                            }
+                        }
+                        if (clause > subStart) subEnd = clause;
+                    }
+                    res.add(new int[]{subStart, subEnd});
+                    subStart = subEnd;
+                }
+                i = sentEnd;
+            }
         }
         return res;
     }

@@ -374,6 +374,21 @@ public class BookPageView extends View {
             if (c == '.' || c == '!' || c == '?' || c == '…' || c == '\n') break;
         }
         String sentence = txt.substring(ss, se).replaceAll("\\s+", " ").trim();
+        // If sentence continues onto the next page (no terminal punctuation at page end), stitch it!
+        if (se >= txt.length() && currentPage + 1 < pages.size() && !sentence.isEmpty()) {
+            char last = sentence.charAt(sentence.length() - 1);
+            if (last != '.' && last != '!' && last != '?' && last != '…') {
+                String nextTxt = pages.get(currentPage + 1).toString();
+                int ne = 0;
+                while (ne < nextTxt.length()) {
+                    char c = nextTxt.charAt(ne);
+                    ne++;
+                    if (c == '.' || c == '!' || c == '?' || c == '…' || c == '\n') break;
+                }
+                String tail = nextTxt.substring(0, ne).replaceAll("\\s+", " ").trim();
+                if (!tail.isEmpty()) sentence = sentence + " " + tail;
+            }
+        }
         // Expand to paragraph
         int ps = ws, pe = we;
         while (ps > 0 && txt.charAt(ps - 1) != '\n') ps--;
