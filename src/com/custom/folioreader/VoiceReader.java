@@ -54,6 +54,7 @@ public class VoiceReader {
     private MediaPlayer mediaPlayer;
     private android.media.AudioTrack keepAliveTrack;
     private String selectedVoiceId = VOICE_ONLINE_GOOGLE;
+    private String voiceLang = "auto";
     private float speed = 1.0f;
     private volatile boolean playing = false;
     private volatile int sessionId = 0;
@@ -135,6 +136,8 @@ public class VoiceReader {
     public void setVoiceId(String id) { this.selectedVoiceId = (id != null && !id.isEmpty()) ? id : VOICE_ONLINE_GOOGLE; }
     public String getVoiceId() { return selectedVoiceId; }
     public boolean isOnlineVoice() { return selectedVoiceId != null && selectedVoiceId.startsWith("online_"); }
+    public void setVoiceLang(String l) { this.voiceLang = (l != null && !l.isEmpty()) ? l : "auto"; }
+    public String getVoiceLang() { return voiceLang; }
     public void setSpeed(float s) { this.speed = s; }
     public float getSpeed() { return speed; }
     public boolean isPlaying() { return playing; }
@@ -235,7 +238,7 @@ public class VoiceReader {
                 if (listener != null) listener.onStateChanged(true);
             });
 
-            String lang = detectLang(rawText);
+            String lang = (voiceLang != null && !"auto".equals(voiceLang)) ? voiceLang : detectLang(rawText);
             if (isOnlineVoice()) {
                 speakOnline(rawText, lang, mySession);
             } else {

@@ -117,6 +117,7 @@ public class MainActivity extends Activity {
 
         voiceReader = new VoiceReader(this);
         voiceReader.setVoiceId(prefs.getString("tts_voice_id", VoiceReader.VOICE_ONLINE_GOOGLE));
+        voiceReader.setVoiceLang(prefs.getString("tts_lang", "auto"));
         voiceReader.setSpeed(prefs.getFloat("tts_speed", 1.0f));
         voiceReader.setListener(new VoiceReader.Listener() {
             @Override
@@ -861,20 +862,21 @@ public class MainActivity extends Activity {
             prefs.edit().putFloat("tts_speed", speeds[idx]).apply();
         });
 
+        sheet.addActionRow(tr("Язык чтения: ", "Reading Language: ") + langNameFor(prefs.getString("tts_lang", "auto")) + "  ›", Color.WHITE, () -> {
+            sheet.dismiss();
+            showLangPickerSheet(tr("Язык чтения", "Reading Language"), "tts_lang", true);
+        });
+
         sheet.addActionRow(tr("Системные голоса  ›", "System Voices  ›"), Color.parseColor("#D1D5DB"), () -> {
             sheet.dismiss();
             try { startActivity(new Intent("com.android.settings.TTS_SETTINGS")); } catch (Exception ignored) {}
         });
 
-        sheet.addSectionLabel(tr("Язык перевода", "Translation Language"));
-        String[] tlCodes = {"auto", "ru", "uk", "en"};
-        String curTl = prefs.getString("trans_target", "auto");
-        int tlIdx = 0;
-        for (int i = 0; i < tlCodes.length; i++) if (tlCodes[i].equals(curTl)) tlIdx = i;
-        sheet.addSegmented(
-                new String[]{tr("Авто", "Auto"), "RU", "UK", "EN"},
-                tlIdx,
-                idx -> prefs.edit().putString("trans_target", tlCodes[idx]).apply());
+        sheet.addSectionLabel(tr("Перевод", "Translation"));
+        sheet.addActionRow(tr("Язык перевода: ", "Translate to: ") + langNameFor(prefs.getString("trans_target", "auto")) + "  ›", Color.WHITE, () -> {
+            sheet.dismiss();
+            showLangPickerSheet(tr("Язык перевода", "Translate to"), "trans_target", false);
+        });
 
         sheet.addSectionLabel(tr("Язык интерфейса", "Interface Language"));
         sheet.addSegmented(new String[]{"Русский", "English"}, langEn ? 1 : 0, idx -> {
@@ -887,6 +889,66 @@ public class MainActivity extends Activity {
             }
         });
 
+        sheet.show();
+    }
+
+    private static final String[][] SUPPORTED_LANGS = {
+            {"auto", "Авто"},
+            {"ru", "Русский"},
+            {"uk", "Українська"},
+            {"en", "English"},
+            {"de", "Deutsch"},
+            {"fr", "Français"},
+            {"es", "Español"},
+            {"it", "Italiano"},
+            {"pl", "Polski"},
+            {"pt", "Português"},
+            {"tr", "Türkçe"},
+            {"nl", "Nederlands"},
+            {"cs", "Čeština"},
+            {"ja", "日本語"},
+            {"ko", "한국어"},
+            {"zh-CN", "中文"},
+            {"ar", "العربية"},
+            {"hi", "हिन्दी"}
+    };
+
+    private String langNameFor(String code) {
+        if ("auto".equals(code)) return tr("Авто", "Auto");
+        for (String[] pair : SUPPORTED_LANGS) {
+            if (pair[0].equals(code)) return pair[1];
+        }
+        return tr("Авто", "Auto");
+    }
+
+    private void showLangPickerSheet(String title, String prefKey, boolean isVoice) {
+        AppleSheet sheet = new AppleSheet(root, title);
+        String cur = prefs.getString(prefKey, "auto");
+        for (int i = 0; i < SUPPORTED_LANGS.length; i += 2) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            for (int c = 0; c < 2; c++) {
+                if (i + c >= SUPPORTED_LANGS.length) break;
+                final String code = SUPPORTED_LANGS[i + c][0];
+                final String name = "auto".equals(code) ? tr("Авто", "Auto") : SUPPORTED_LANGS[i + c][1];
+                boolean active = code.equals(cur);
+                Button b = makeBtn((active ? "✓ " : "") + name,
+                        active ? Color.WHITE : Color.parseColor("#22252C"),
+                        active ? Color.parseColor("#0E0F12") : Color.WHITE);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                if (c == 0) lp.rightMargin = dp(8);
+                b.setLayoutParams(lp);
+                b.setOnClickListener(v -> {
+                    prefs.edit().putString(prefKey, code).apply();
+                    if (isVoice && voiceReader != null) voiceReader.setVoiceLang(code);
+                    sheet.dismiss();
+                });
+                row.addView(b);
+            }
+            LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            rLp.bottomMargin = dp(8);
+            sheet.getContent().addView(row, rLp);
+        }
         sheet.show();
     }
 
