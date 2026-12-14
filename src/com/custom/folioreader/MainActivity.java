@@ -486,37 +486,47 @@ public class MainActivity extends Activity {
         bookTopRow.setGravity(Gravity.CENTER_VERTICAL);
 
         Button back = makeBtn("←", Color.parseColor("#2A2D38"), Color.WHITE);
+        LinearLayout.LayoutParams bkLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        bkLp.rightMargin = dp(6);
+        back.setLayoutParams(bkLp);
         back.setOnClickListener(v -> showScreen(0));
         bookTopRow.addView(back);
 
-        bookTitleTxt = new TextView(this);
-        bookTitleTxt.setTextColor(Color.WHITE);
-        bookTitleTxt.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
-        bookTitleTxt.setTypeface(Typeface.DEFAULT_BOLD);
-        bookTitleTxt.setSingleLine(true);
-        bookTitleTxt.setMaxWidth(dp(160));
-        bookTitleTxt.setPadding(dp(10), 0, dp(10), 0);
-        bookTopRow.addView(bookTitleTxt);
+        Button editBookBtn = makeBtn("✏️ Ред.", Color.parseColor("#007AFF"), Color.WHITE);
+        LinearLayout.LayoutParams ebLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ebLp.rightMargin = dp(6);
+        editBookBtn.setLayoutParams(ebLp);
+        editBookBtn.setOnClickListener(v -> openBookPageForEdit());
+        bookTopRow.addView(editBookBtn);
+
+        Button aaBtn = makeBtn("Aa", Color.parseColor("#2A2D38"), Color.WHITE);
+        LinearLayout.LayoutParams aaLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        aaLp.rightMargin = dp(6);
+        aaBtn.setLayoutParams(aaLp);
+        aaBtn.setOnClickListener(v -> showBookAppearanceDialog());
+        bookTopRow.addView(aaBtn);
 
         Button tocBtn = makeBtn("Главы", Color.parseColor("#2A2D38"), Color.WHITE);
+        LinearLayout.LayoutParams tcLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tcLp.rightMargin = dp(6);
+        tocBtn.setLayoutParams(tcLp);
         tocBtn.setOnClickListener(v -> showTocDialog());
         bookTopRow.addView(tocBtn);
 
-        Button fm = makeBtn("A−", Color.parseColor("#2A2D38"), Color.WHITE);
-        fm.setOnClickListener(v -> bookPageView.changeFontSize(-2f));
-        bookTopRow.addView(fm);
-
-        Button fp = makeBtn("A+", Color.parseColor("#2A2D38"), Color.WHITE);
-        fp.setOnClickListener(v -> bookPageView.changeFontSize(2f));
-        bookTopRow.addView(fp);
-
-        Button themeBtn = makeBtn("Бумага", Color.parseColor("#2A2D38"), Color.WHITE);
-        themeBtn.setOnClickListener(v -> themeBtn.setText(bookPageView.cycleTheme()));
-        bookTopRow.addView(themeBtn);
-
         Button shotBtn = makeBtn("📷", Color.parseColor("#2A2D38"), Color.WHITE);
+        LinearLayout.LayoutParams shLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        shLp.rightMargin = dp(8);
+        shotBtn.setLayoutParams(shLp);
         shotBtn.setOnClickListener(v -> exportScreenshot(bookPageView.captureScreenshot()));
         bookTopRow.addView(shotBtn);
+
+        bookTitleTxt = new TextView(this);
+        bookTitleTxt.setTextColor(Color.WHITE);
+        bookTitleTxt.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+        bookTitleTxt.setTypeface(Typeface.DEFAULT_BOLD);
+        bookTitleTxt.setSingleLine(true);
+        bookTitleTxt.setPadding(dp(4), 0, dp(10), 0);
+        bookTopRow.addView(bookTitleTxt);
 
         bookTopBar.addView(bookTopRow);
         bookTopBar.setVisibility(View.GONE);
@@ -567,6 +577,55 @@ public class MainActivity extends Activity {
         if (currentChapters == null || currentChapterIdx < 0 || currentChapterIdx >= currentChapters.length()) return;
         JSONObject ch = currentChapters.optJSONObject(currentChapterIdx);
         bookPageView.setHtmlContent(ch != null ? ch.optString("html", "") : "", page);
+    }
+
+    private void showBookAppearanceDialog() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(20), dp(14), dp(20), dp(10));
+
+        LinearLayout fontRow = new LinearLayout(this);
+        fontRow.setOrientation(LinearLayout.HORIZONTAL);
+        fontRow.setGravity(Gravity.CENTER_VERTICAL);
+        Button fm = makeBtn("A− Меньше", Color.parseColor("#2A2D38"), Color.WHITE);
+        fm.setOnClickListener(v -> bookPageView.changeFontSize(-2f));
+        Button fp = makeBtn("A+ Больше", Color.parseColor("#2A2D38"), Color.WHITE);
+        fp.setOnClickListener(v -> bookPageView.changeFontSize(2f));
+        LinearLayout.LayoutParams lp1 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        lp1.rightMargin = dp(8);
+        fontRow.addView(fm, lp1);
+        fontRow.addView(fp, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        box.addView(fontRow);
+
+        Button styleBtn = makeBtn("Шрифт: Serif / Sans", Color.parseColor("#2A2D38"), Color.WHITE);
+        LinearLayout.LayoutParams stLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        stLp.topMargin = dp(10);
+        styleBtn.setOnClickListener(v -> bookPageView.toggleFont());
+        box.addView(styleBtn, stLp);
+
+        Button paperBtn = makeBtn("Бумага / Белая / Ночь", Color.parseColor("#2A2D38"), Color.WHITE);
+        LinearLayout.LayoutParams ppLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ppLp.topMargin = dp(10);
+        paperBtn.setOnClickListener(v -> paperBtn.setText("Тема: " + bookPageView.cycleTheme()));
+        box.addView(paperBtn, ppLp);
+
+        new AlertDialog.Builder(this)
+                .setTitle("Оформление книги")
+                .setView(box)
+                .setPositiveButton("Готово", null)
+                .show();
+    }
+
+    private void openBookPageForEdit() {
+        Bitmap pageBmp = bookPageView.captureScreenshot();
+        if (pageBmp == null) return;
+        String key = "ch" + currentChapterIdx + "_p" + bookPageView.getCurrentPage();
+        File ovFile = new File(overlayDir(), currentDocId + "_" + key + ".png");
+        Bitmap ov = ovFile.exists() ? BitmapFactory.decodeFile(ovFile.getAbsolutePath()) : null;
+        canvasTitleTxt.setText(currentName);
+        showScreen(2);
+        annotateView.setPageBitmaps(pageBmp, ov);
+        setCanvasEditMode(true);
     }
 
     // --- 3. FULLSCREEN PDF & PHOTO READER + ON-DEMAND EDIT MODE ---
@@ -709,7 +768,8 @@ public class MainActivity extends Activity {
         doneBtn.setLayoutParams(dLp);
         doneBtn.setOnClickListener(v -> {
             saveCurrentOverlay();
-            setCanvasEditMode(false);
+            if ("book".equals(currentKind)) showScreen(1);
+            else setCanvasEditMode(false);
         });
         editTopRow.addView(doneBtn);
 
@@ -1155,7 +1215,8 @@ public class MainActivity extends Activity {
 
     private void saveCurrentOverlay() {
         if (currentDocId == null || annotateView == null || annotateView.getOverlayBitmap() == null) return;
-        String key = "pdf".equals(currentKind) ? ("p" + pdfPageIdx) : "img";
+        String key = "pdf".equals(currentKind) ? ("p" + pdfPageIdx)
+                : ("book".equals(currentKind) ? ("ch" + currentChapterIdx + "_p" + bookPageView.getCurrentPage()) : "img");
         File ov = new File(overlayDir(), currentDocId + "_" + key + ".png");
         try (FileOutputStream fos = new FileOutputStream(ov)) {
             annotateView.getOverlayBitmap().compress(Bitmap.CompressFormat.PNG, 95, fos);

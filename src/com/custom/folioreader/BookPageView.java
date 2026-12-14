@@ -68,6 +68,7 @@ public class BookPageView extends View {
     }
 
     public void setListener(Listener l) { this.listener = l; }
+    public int getCurrentPage() { return currentPage; }
 
     public void setHtmlContent(String html, int initialPage) {
         fullText = Html.fromHtml(html != null ? html : "", Html.FROM_HTML_MODE_LEGACY);
