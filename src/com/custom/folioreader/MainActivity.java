@@ -137,9 +137,8 @@ public class MainActivity extends Activity {
                 }
                 if (playing) {
                     String title = bookTitleTxt != null ? bookTitleTxt.getText().toString() : "Folio Reader";
-                    String sub = bookPageLbl != null ? bookPageLbl.getText().toString() : "";
                     Bitmap coverBmp = currentFile != null ? thumbCache.get(currentFile.getName()) : null;
-                    VoiceService.updateNotification(MainActivity.this, title, sub, true, coverBmp);
+                    VoiceService.updateNotification(MainActivity.this, title, buildVoiceNotifSubtitle(), true, coverBmp);
                 } else {
                     VoiceService.stopService(MainActivity.this);
                 }
@@ -229,6 +228,18 @@ public class MainActivity extends Activity {
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
         if (hasFocus) applyImmersiveFullscreen();
+    }
+
+    private String buildVoiceNotifSubtitle() {
+        String chTitle = "";
+        if (currentChapters != null && currentChapterIdx >= 0 && currentChapterIdx < currentChapters.length()) {
+            JSONObject ch = currentChapters.optJSONObject(currentChapterIdx);
+            if (ch != null) chTitle = ch.optString("title", "").trim();
+        }
+        String pg = bookPageLbl != null ? bookPageLbl.getText().toString().trim() : "";
+        if (!chTitle.isEmpty() && !pg.isEmpty()) return chTitle + " · " + pg;
+        if (!chTitle.isEmpty()) return chTitle;
+        return pg;
     }
 
     private void applyImmersiveFullscreen() {
@@ -733,6 +744,11 @@ public class MainActivity extends Activity {
                 if (currentDocId != null) {
                     prefs.edit().putInt("pg_" + currentDocId, pageIndex).putInt("ch_" + currentDocId, currentChapterIdx).apply();
                     bookPageView.setBookmarked(isPageBookmarked(currentChapterIdx, pageIndex));
+                }
+                if (voiceReader != null && voiceReader.isPlaying()) {
+                    String title = bookTitleTxt != null ? bookTitleTxt.getText().toString() : "Folio Reader";
+                    Bitmap coverBmp = currentFile != null ? thumbCache.get(currentFile.getName()) : null;
+                    VoiceService.updateNotification(MainActivity.this, title, buildVoiceNotifSubtitle(), true, coverBmp);
                 }
             }
             @Override
