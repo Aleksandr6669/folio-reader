@@ -555,10 +555,16 @@ public class MainActivity extends Activity {
             coverBox.addView(iv, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
             loadCoverAsync(item, iv);
 
-            String ext = item.name.contains(".")
-                    ? item.name.substring(item.name.lastIndexOf('.') + 1).toUpperCase()
-                    : item.kind.toUpperCase();
-            if (ext.length() > 4) ext = ext.substring(0, 4);
+            String fnLow = item.fileName.toLowerCase();
+            String ext;
+            if (fnLow.endsWith(".epub")) ext = "EPUB";
+            else if (fnLow.endsWith(".fb2.zip") || fnLow.endsWith(".fb2")) ext = "FB2";
+            else if (fnLow.endsWith(".txt")) ext = "TXT";
+            else if (fnLow.endsWith(".pdf")) ext = "PDF";
+            else if (fnLow.endsWith(".jpg") || fnLow.endsWith(".jpeg")) ext = "JPG";
+            else if (fnLow.endsWith(".png")) ext = "PNG";
+            else if (fnLow.endsWith(".webp")) ext = "WEBP";
+            else ext = item.kind.toUpperCase();
             int badgeCol = "pdf".equals(item.kind) ? Color.parseColor("#DC2626")
                     : ("image".equals(item.kind) ? Color.parseColor("#0D9488") : Color.parseColor("#4F46E5"));
             TextView badge = new TextView(MainActivity.this);
