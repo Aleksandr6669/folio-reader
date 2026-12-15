@@ -272,7 +272,9 @@ public class MainActivity extends Activity {
         title.setTypeface(Typeface.SERIF, Typeface.BOLD);
         header.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        Button addBtn = makeBtn(tr("+ Добавить", "+ Add"), Color.parseColor("#F5F5F7"), Color.parseColor("#111216"));
+        Button addBtn = makeBtn("+", Color.parseColor("#F5F5F7"), Color.parseColor("#111216"));
+        addBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f);
+        addBtn.setPadding(dp(16), dp(5), dp(16), dp(5));
         LinearLayout.LayoutParams addLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         addLp.rightMargin = dp(8);
         addBtn.setLayoutParams(addLp);
@@ -298,9 +300,10 @@ public class MainActivity extends Activity {
         header.addView(libSetBtn);
         libraryView.addView(header);
 
-        // Filter pills
+        // Filter pills (hidden for clean Apple Books look — all items shown with format badges)
         HorizontalScrollView filterScroll = new HorizontalScrollView(this);
         filterScroll.setHorizontalScrollBarEnabled(false);
+        filterScroll.setVisibility(View.GONE);
         LinearLayout filters = new LinearLayout(this);
         filters.setOrientation(LinearLayout.HORIZONTAL);
         filters.setPadding(dp(24), dp(2), dp(24), dp(12));
