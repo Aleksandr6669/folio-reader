@@ -117,6 +117,20 @@ public class AppleSheet {
         FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
         overlay.addView(sheetCard, clp);
+
+        // Lift sheet above soft keyboard even in immersive fullscreen mode
+        overlay.getViewTreeObserver().addOnGlobalLayoutListener(() -> {
+            if (dismissed) return;
+            android.graphics.Rect vis = new android.graphics.Rect();
+            parentRoot.getWindowVisibleDisplayFrame(vis);
+            int screenH = parentRoot.getRootView().getHeight();
+            int kbH = screenH - vis.bottom;
+            int extraBottom = kbH > screenH * 0.15f ? kbH : 0;
+            int targetPad = dp(22) + extraBottom;
+            if (sheetCard.getPaddingBottom() != targetPad) {
+                sheetCard.setPadding(dp(18), dp(10), dp(18), targetPad);
+            }
+        });
     }
 
     public LinearLayout getContent() { return activeBox; }
