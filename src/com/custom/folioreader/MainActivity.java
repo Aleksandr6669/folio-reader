@@ -636,8 +636,15 @@ public class MainActivity extends Activity {
             card.setOrientation(LinearLayout.VERTICAL);
             card.setPadding(dp(4), dp(4), dp(4), dp(6));
 
-            // Book cover frame (classic 2:3 rectangular book proportions, full uncropped cover)
-            FrameLayout coverBox = new FrameLayout(MainActivity.this);
+            // Book cover frame (classic tall 1:1.54 book proportions so top/bottom never crop)
+            FrameLayout coverBox = new FrameLayout(MainActivity.this) {
+                @Override
+                protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+                    int w = MeasureSpec.getSize(widthMeasureSpec);
+                    int h = w > 0 ? Math.round(w * 1.54f) : dp(256);
+                    super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY));
+                }
+            };
             coverBox.setBackground(pillBg(
                     appBeige ? Color.parseColor("#E4D8C3") : Color.parseColor("#1E2028"),
                     10,
