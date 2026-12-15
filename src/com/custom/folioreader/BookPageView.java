@@ -120,6 +120,7 @@ public class BookPageView extends View {
             };
             coverBitmap = null;
             coverTitle = null;
+            showingNextPreview = false;
             fullText = Html.fromHtml(safeHtml, Html.FROM_HTML_MODE_LEGACY, imgGetter, null);
             paginate();
         });
@@ -128,8 +129,10 @@ public class BookPageView extends View {
     private Bitmap coverBitmap = null;
     private Bitmap coverBlurred = null;
     private String coverTitle = null;
+    private boolean showingNextPreview = false;
 
     public void setCoverPage(Bitmap bmp, String title) {
+        this.showingNextPreview = false;
         this.coverBitmap = bmp;
         this.coverBlurred = null;
         if (bmp != null && !bmp.isRecycled()) {
@@ -482,7 +485,8 @@ public class BookPageView extends View {
         if (w == 0 || h == 0) return;
 
         if (dragDir == 0 || dragOffset <= 0f) {
-            drawPageContent(canvas, currentPage);
+            if (showingNextPreview) drawNextChapterPreview(canvas, w, h);
+            else drawPageContent(canvas, currentPage);
             return;
         }
 
@@ -535,6 +539,7 @@ public class BookPageView extends View {
                 dragOffset = 0f;
                 if (complete) {
                     if (finishedDir > 0 && currentPage + 1 >= pages.size()) {
+                        showingNextPreview = true;
                         if (listener != null) listener.onChapterBoundary(1);
                     } else if (finishedDir < 0 && currentPage - 1 < 0) {
                         if (listener != null) listener.onChapterBoundary(-1);
