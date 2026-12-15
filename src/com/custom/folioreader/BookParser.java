@@ -250,9 +250,11 @@ public class BookParser {
                 if (cs >= 0) chDir = fullPath.substring(0, cs + 1);
                 body = inlineEpubImages(zf, chDir, body);
 
-                // Skip completely empty spine pages (no text and no images)
-                String plainCheck = body.replaceAll("<[^>]+>", "").replaceAll("\\s+", "").trim();
-                boolean hasImg = body.toLowerCase().contains("<img");
+                // Skip completely empty / &nbsp; / SVG-only spacer spine pages
+                String plainCheck = body.replaceAll("<[^>]+>", "")
+                        .replaceAll("&nbsp;|&#160;|&#x[aA]0;|\\u00A0|\\uFEFF", "")
+                        .replaceAll("\\s+", "").trim();
+                boolean hasImg = body.contains("data:image/");
                 if (plainCheck.isEmpty() && !hasImg) continue;
 
                 // Extract chapter title if present
