@@ -304,9 +304,9 @@ public class VoiceReader {
                     return;
                 }
 
-                // Prefetch first 2 chunks immediately in parallel
+                // Prefetch first 3 sentences immediately in parallel
                 int prefetched = 0;
-                while (prefetched < Math.min(2, texts.size())) {
+                while (prefetched < Math.min(3, texts.size())) {
                     final String cText = texts.get(prefetched);
                     futures.add(prefetchPool.submit(() -> downloadOnlineTts(cText, lang)));
                     prefetched++;
@@ -314,8 +314,8 @@ public class VoiceReader {
 
                 for (int i = 0; i < activeSpans.size(); i++) {
                     if (mySession != sessionId || !playing) return;
-                    // Keep 2 chunks ahead prefetched at all times!
-                    while (prefetched < Math.min(i + 3, texts.size())) {
+                    // Keep 3 sentences ahead prefetched at all times!
+                    while (prefetched < Math.min(i + 4, texts.size())) {
                         final String cText = texts.get(prefetched);
                         futures.add(prefetchPool.submit(() -> downloadOnlineTts(cText, lang)));
                         prefetched++;
@@ -400,28 +400,8 @@ public class VoiceReader {
                 }
             }
 
-            // Pack consecutive sentences in the same paragraph up to maxLen (no awkward pauses between short sentences!)
+            // Strictly one sentence per chunk (for sentence-by-sentence highlight and reading)
             if (sentEnd - i <= maxLen) {
-                while (sentEnd < n && text.charAt(sentEnd - 1) != '\n') {
-                    int peek = sentEnd;
-                    while (peek < n && Character.isWhitespace(text.charAt(peek)) && text.charAt(peek) != '\n') peek++;
-                    if (peek >= n || text.charAt(peek) == '\n') break;
-                    int nextEnd = peek;
-                    while (nextEnd < n) {
-                        char c = text.charAt(nextEnd);
-                        nextEnd++;
-                        if (c == '.' || c == '!' || c == '?' || c == '…' || c == '\n') {
-                            while (nextEnd < n) {
-                                char nx = text.charAt(nextEnd);
-                                if (nx == '.' || nx == '!' || nx == '?' || nx == '»' || nx == '"' || nx == ')' || nx == '”') nextEnd++;
-                                else break;
-                            }
-                            break;
-                        }
-                    }
-                    if (nextEnd - i <= maxLen) sentEnd = nextEnd;
-                    else break;
-                }
                 res.add(new int[]{i, sentEnd});
                 i = sentEnd;
             } else {
@@ -518,7 +498,6 @@ public class VoiceReader {
                         mediaPlayer.setPlaybackParams(mediaPlayer.getPlaybackParams().setSpeed(speed));
                     } catch (Exception ignored) {}
                 }
-                try { Thread.sleep(20); } catch (InterruptedException ignored) {}
                 if (mySession == sessionId && playing) {
                     mediaPlayer.setVolume(0.82f, 0.82f);
                     mediaPlayer.start();
@@ -532,7 +511,7 @@ public class VoiceReader {
         }
         synchronized (doneLock) {
             while (!done[0] && mySession == sessionId && playing) {
-                try { doneLock.wait(150); } catch (InterruptedException ignored) { break; }
+                try { doneLock.wait(50); } catch (InterruptedException ignored) { break; }
             }
         }
     }

@@ -379,6 +379,13 @@ public class BookPageView extends View {
         canvas.drawText(foot, w / 2f, h - padBot * 0.35f, footerPaint);
     }
 
+    private boolean hasPrevChapter = false, hasNextChapter = false;
+
+    public void setChapterBounds(boolean prev, boolean next) {
+        this.hasPrevChapter = prev;
+        this.hasNextChapter = next;
+    }
+
     @Override
     protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
@@ -390,28 +397,28 @@ public class BookPageView extends View {
             return;
         }
 
-        if (dragDir > 0 && currentPage + 1 < pages.size()) {
+        if (dragDir > 0 && (currentPage + 1 < pages.size() || hasNextChapter)) {
             curlHelper.drawCurl(canvas, w, h, 1, dragOffset, curTouchY, bgColor,
-                    c -> drawPageContent(c, currentPage + 1),
+                    c -> {
+                        if (currentPage + 1 < pages.size()) drawPageContent(c, currentPage + 1);
+                        else c.drawRect(0, 0, w, h, bgPaint);
+                    },
                     c -> drawPageContent(c, currentPage));
-        } else if (dragDir < 0 && currentPage - 1 >= 0) {
+        } else if (dragDir < 0 && (currentPage - 1 >= 0 || hasPrevChapter)) {
             curlHelper.drawCurl(canvas, w, h, -1, dragOffset, curTouchY, bgColor,
                     c -> drawPageContent(c, currentPage),
-                    c -> drawPageContent(c, currentPage - 1));
+                    c -> {
+                        if (currentPage - 1 >= 0) drawPageContent(c, currentPage - 1);
+                        else c.drawRect(0, 0, w, h, bgPaint);
+                    });
         } else {
             drawPageContent(canvas, currentPage);
         }
     }
 
     public void flipPage(int dir) {
-        if (dir > 0 && currentPage + 1 >= pages.size()) {
-            if (listener != null) listener.onChapterBoundary(1);
-            return;
-        }
-        if (dir < 0 && currentPage - 1 < 0) {
-            if (listener != null) listener.onChapterBoundary(-1);
-            return;
-        }
+        if (dir > 0 && currentPage + 1 >= pages.size() && !hasNextChapter) return;
+        if (dir < 0 && currentPage - 1 < 0 && !hasPrevChapter) return;
         if (turnAnim != null && turnAnim.isRunning()) turnAnim.cancel();
         dragDir = dir;
         dragOffset = 0f;
@@ -434,12 +441,19 @@ public class BookPageView extends View {
         turnAnim.addListener(new AnimatorListenerAdapter() {
             @Override
             public void onAnimationEnd(Animator animation) {
-                if (complete) {
-                    currentPage = Math.max(0, Math.min(pages.size() - 1, currentPage + dragDir));
-                    notifyPage();
-                }
+                int finishedDir = dragDir;
                 dragDir = 0;
                 dragOffset = 0f;
+                if (complete) {
+                    if (finishedDir > 0 && currentPage + 1 >= pages.size()) {
+                        if (listener != null) listener.onChapterBoundary(1);
+                    } else if (finishedDir < 0 && currentPage - 1 < 0) {
+                        if (listener != null) listener.onChapterBoundary(-1);
+                    } else {
+                        currentPage = Math.max(0, Math.min(pages.size() - 1, currentPage + finishedDir));
+                        notifyPage();
+                    }
+                }
                 invalidate();
             }
         });
@@ -536,10 +550,10 @@ public class BookPageView extends View {
             }
             if (longPressFired) return true;
             if (!dragging && Math.abs(dx) > 12) {
-                if (dx < 0 && currentPage + 1 < pages.size()) {
+                if (dx < 0 && (currentPage + 1 < pages.size() || hasNextChapter)) {
                     dragging = true;
                     dragDir = 1;
-                } else if (dx > 0 && currentPage - 1 >= 0) {
+                } else if (dx > 0 && (currentPage - 1 >= 0 || hasPrevChapter)) {
                     dragging = true;
                     dragDir = -1;
                 }

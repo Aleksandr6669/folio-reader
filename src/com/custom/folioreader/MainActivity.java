@@ -137,7 +137,10 @@ public class MainActivity extends Activity {
             public void onPageFinished() {
                 if (bookPageView != null && bookPageView.hasNextPage()) {
                     bookPageView.flipPage(1);
-                    bookPageView.postDelayed(() -> voiceReader.speak(bookPageView.getCurrentPageText()), 420);
+                    bookPageView.postDelayed(() -> voiceReader.speak(bookPageView.getCurrentPageText()), 360);
+                } else if (bookPageView != null && currentChapters != null && currentChapterIdx + 1 < currentChapters.length()) {
+                    bookPageView.flipPage(1);
+                    bookPageView.postDelayed(() -> voiceReader.speak(bookPageView.getCurrentPageText()), 550);
                 } else {
                     voiceReader.stop();
                     VoiceService.stopService(MainActivity.this);
@@ -153,7 +156,7 @@ public class MainActivity extends Activity {
                 runOnUiThread(() -> {
                     if (bookPageView != null) {
                         bookPageView.flipPage(-1);
-                        bookPageView.postDelayed(() -> voiceReader.speak(bookPageView.getCurrentPageText()), 360);
+                        bookPageView.postDelayed(() -> voiceReader.speak(bookPageView.getCurrentPageText()), 420);
                     }
                 });
             }
@@ -171,9 +174,9 @@ public class MainActivity extends Activity {
             }
             @Override public void onNotifNext() {
                 runOnUiThread(() -> {
-                    if (bookPageView != null && bookPageView.hasNextPage()) {
+                    if (bookPageView != null && (bookPageView.hasNextPage() || (currentChapters != null && currentChapterIdx + 1 < currentChapters.length()))) {
                         bookPageView.flipPage(1);
-                        bookPageView.postDelayed(() -> voiceReader.speak(bookPageView.getCurrentPageText()), 360);
+                        bookPageView.postDelayed(() -> voiceReader.speak(bookPageView.getCurrentPageText()), 450);
                     }
                 });
             }
@@ -857,6 +860,7 @@ public class MainActivity extends Activity {
 
     private void loadCurrentChapter(int page) {
         if (currentChapters == null || currentChapterIdx < 0 || currentChapterIdx >= currentChapters.length()) return;
+        bookPageView.setChapterBounds(currentChapterIdx > 0, currentChapterIdx + 1 < currentChapters.length());
         JSONObject ch = currentChapters.optJSONObject(currentChapterIdx);
         if (ch != null && ch.optBoolean("isCover", false)) {
             String title = (bookTitleTxt != null && bookTitleTxt.getText() != null) ? bookTitleTxt.getText().toString() : "";
