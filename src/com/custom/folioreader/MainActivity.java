@@ -55,7 +55,7 @@ public class MainActivity extends Activity {
     private static final int REQ_SAVE_IMAGE = 1003;
 
     private FrameLayout root;
-    private LinearLayout libraryView;
+    private LinearLayout libraryView, libFiltersRow;
     private FrameLayout bookView;
     private FrameLayout canvasView;
 
@@ -333,40 +333,11 @@ public class MainActivity extends Activity {
         // Filter pills
         HorizontalScrollView filterScroll = new HorizontalScrollView(this);
         filterScroll.setHorizontalScrollBarEnabled(false);
-        LinearLayout filters = new LinearLayout(this);
-        filters.setOrientation(LinearLayout.HORIZONTAL);
-        filters.setPadding(dp(24), dp(2), dp(24), dp(12));
-        String[][] fDefs = {
-                {"all", tr("Все", "All")},
-                {"book", tr("Книги", "Books")},
-                {"pdf", "PDF"},
-                {"image", tr("Фото", "Photos")}
-        };
-        List<Button> filterBtns = new ArrayList<>();
-        int fActBg = appBeige ? Color.parseColor("#A68665") : Color.WHITE;
-        int fActTxt = appBeige ? Color.parseColor("#FFFDF8") : Color.parseColor("#111216");
-        int fInactBg = appBeige ? Color.parseColor("#E4D8C3") : Color.parseColor("#1E2028");
-        int fInactTxt = appBeige ? Color.parseColor("#5C4D3C") : Color.parseColor("#D1D5DB");
-        for (String[] fd : fDefs) {
-            Button fb = makeBtn(fd[1], fInactBg, fInactTxt);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            lp.rightMargin = dp(8);
-            fb.setLayoutParams(lp);
-            fb.setOnClickListener(v -> {
-                libFilter = fd[0];
-                for (Button x : filterBtns) {
-                    boolean active = x == fb;
-                    x.setBackground(pillBg(active ? fActBg : fInactBg, 20, 0));
-                    x.setTextColor(active ? fActTxt : fInactTxt);
-                }
-                refreshLibrary();
-            });
-            filterBtns.add(fb);
-            filters.addView(fb);
-        }
-        filterBtns.get(0).setBackground(pillBg(fActBg, 20, 0));
-        filterBtns.get(0).setTextColor(fActTxt);
-        filterScroll.addView(filters);
+        libFiltersRow = new LinearLayout(this);
+        libFiltersRow.setOrientation(LinearLayout.HORIZONTAL);
+        libFiltersRow.setPadding(dp(24), dp(2), dp(24), dp(12));
+        rebuildFilterPills();
+        filterScroll.addView(libFiltersRow);
         libraryView.addView(filterScroll);
 
         // Responsive Apple Books Cover Grid (2 cols on phone, 4-5 cols on tablet)
@@ -393,6 +364,10 @@ public class MainActivity extends Activity {
             sheet.addActionRow(tr("✎ Переименовать", "✎ Rename"), Color.WHITE, () -> {
                 sheet.dismiss();
                 showRenameBookSheet(item);
+            });
+            sheet.addActionRow(tr("📁 Переместить в категорию", "📁 Move to Category"), Color.WHITE, () -> {
+                sheet.dismiss();
+                showMoveToCategorySheet(item);
             });
             sheet.addActionRow(tr("Удалить из библиотеки", "Delete from Library"), Color.parseColor("#FF453A"), () -> {
                 new File(libDir(), item.fileName).delete();
@@ -1991,6 +1966,158 @@ public class MainActivity extends Activity {
         return "book";
     }
 
+    private List<String> getCustomCategories() {
+        List<String> out = new ArrayList<>();
+        try {
+            JSONArray arr = new JSONArray(prefs.getString("custom_categories", "[]"));
+            for (int i = 0; i < arr.length(); i++) {
+                String s = arr.optString(i, "").trim();
+                if (!s.isEmpty()) out.add(s);
+            }
+        } catch (Exception ignored) {}
+        return out;
+    }
+
+    private void saveCustomCategories(List<String> cats) {
+        JSONArray arr = new JSONArray();
+        for (String c : cats) arr.put(c);
+        prefs.edit().putString("custom_categories", arr.toString()).apply();
+    }
+
+    private void rebuildFilterPills() {
+        if (libFiltersRow == null) return;
+        libFiltersRow.removeAllViews();
+        int fActBg = appBeige ? Color.parseColor("#A68665") : Color.WHITE;
+        int fActTxt = appBeige ? Color.parseColor("#FFFDF8") : Color.parseColor("#111216");
+        int fInactBg = appBeige ? Color.parseColor("#E4D8C3") : Color.parseColor("#1E2028");
+        int fInactTxt = appBeige ? Color.parseColor("#5C4D3C") : Color.parseColor("#D1D5DB");
+
+        List<String[]> defs = new ArrayList<>();
+        defs.add(new String[]{"all", tr("Все", "All")});
+        defs.add(new String[]{"book", tr("Книги", "Books")});
+        defs.add(new String[]{"pdf", "PDF"});
+        defs.add(new String[]{"image", tr("Фото", "Photos")});
+        for (String cat : getCustomCategories()) {
+            defs.add(new String[]{"cat:" + cat, cat});
+        }
+
+        for (String[] fd : defs) {
+            final String key = fd[0];
+            final String label = fd[1];
+            boolean active = key.equals(libFilter);
+            Button fb = makeBtn(label, active ? fActBg : fInactBg, active ? fActTxt : fInactTxt);
+            fb.setBackground(pillBg(active ? fActBg : fInactBg, 20, 0));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.rightMargin = dp(8);
+            fb.setLayoutParams(lp);
+            fb.setOnClickListener(v -> {
+                libFilter = key;
+                rebuildFilterPills();
+                refreshLibrary();
+            });
+            if (key.startsWith("cat:")) {
+                fb.setOnLongClickListener(v -> {
+                    String catName = key.substring(4);
+                    AppleSheet sheet = new AppleSheet(root, catName);
+                    sheet.addActionRow(tr("Удалить категорию", "Delete Category"), Color.parseColor("#FF453A"), () -> {
+                        List<String> cats = getCustomCategories();
+                        cats.remove(catName);
+                        saveCustomCategories(cats);
+                        if (key.equals(libFilter)) libFilter = "all";
+                        rebuildFilterPills();
+                        refreshLibrary();
+                        sheet.dismiss();
+                    });
+                    sheet.addActionRow(tr("Отмена", "Cancel"), Color.parseColor("#8E8E93"), sheet::dismiss);
+                    sheet.show();
+                    return true;
+                });
+            }
+            libFiltersRow.addView(fb);
+        }
+
+        // '+' pill at the end to create a new custom category
+        Button addCatBtn = makeBtn("+", fInactBg, fInactTxt);
+        addCatBtn.setBackground(pillBg(fInactBg, 20, appBeige ? Color.argb(40, 43, 35, 24) : Color.argb(35, 255, 255, 255)));
+        addCatBtn.setOnClickListener(v -> showAddCategorySheet(null));
+        libFiltersRow.addView(addCatBtn);
+    }
+
+    private void showAddCategorySheet(DocItem assignToItem) {
+        AppleSheet sheet = new AppleSheet(root, tr("Новая категория", "New Category"));
+        android.widget.EditText et = new android.widget.EditText(this);
+        et.setHint(tr("Название категории...", "Category name..."));
+        et.setHintTextColor(appBeige ? Color.parseColor("#8A7A66") : Color.parseColor("#8E8E93"));
+        et.setTextColor(appBeige ? Color.parseColor("#2B2318") : Color.WHITE);
+        et.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
+        et.setSingleLine(true);
+        et.setBackground(pillBg(
+                appBeige ? Color.parseColor("#E7DAC5") : Color.parseColor("#232632"),
+                12,
+                appBeige ? Color.argb(40, 43, 35, 24) : Color.argb(35, 255, 255, 255)));
+        et.setPadding(dp(14), dp(12), dp(14), dp(12));
+        LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        elp.bottomMargin = dp(12);
+        sheet.getContent().addView(et, elp);
+
+        sheet.addActionRow(tr("✓ Создать", "✓ Create"), Color.WHITE, () -> {
+            String name = et.getText().toString().trim();
+            if (name.isEmpty()) return;
+            List<String> cats = getCustomCategories();
+            if (!cats.contains(name)) {
+                cats.add(name);
+                saveCustomCategories(cats);
+            }
+            if (assignToItem != null) {
+                int sep = assignToItem.fileName.indexOf("__");
+                String docId = sep >= 0 ? assignToItem.fileName.substring(0, sep) : md5Short(assignToItem.fileName);
+                prefs.edit().putString("cat_" + docId, name).apply();
+            }
+            hideKeyboard();
+            sheet.dismiss();
+            rebuildFilterPills();
+            refreshLibrary();
+        });
+        sheet.addActionRow(tr("Отмена", "Cancel"), Color.parseColor("#8E8E93"), () -> {
+            hideKeyboard();
+            sheet.dismiss();
+        });
+        sheet.show();
+    }
+
+    private void showMoveToCategorySheet(DocItem item) {
+        int sep = item.fileName.indexOf("__");
+        String docId = sep >= 0 ? item.fileName.substring(0, sep) : md5Short(item.fileName);
+        String curCat = prefs.getString("cat_" + docId, "");
+        List<String> cats = getCustomCategories();
+
+        AppleSheet sheet = new AppleSheet(root, tr("Переместить в категорию", "Move to Category"));
+        for (String cat : cats) {
+            boolean active = cat.equals(curCat);
+            sheet.addActionRow((active ? "✓  " : "    ") + cat,
+                    active ? Color.parseColor("#0A84FF") : Color.WHITE, () -> {
+                        prefs.edit().putString("cat_" + docId, cat).apply();
+                        sheet.dismiss();
+                        refreshLibrary();
+                    });
+        }
+        if (!curCat.isEmpty()) {
+            sheet.addActionRow(tr("Убрать из категории", "Remove from Category"), Color.parseColor("#FF453A"), () -> {
+                prefs.edit().remove("cat_" + docId).apply();
+                sheet.dismiss();
+                refreshLibrary();
+            });
+        }
+        sheet.addActionRow(tr("+ Новая категория", "+ New Category"), Color.WHITE, () -> {
+            sheet.dismiss();
+            showAddCategorySheet(item);
+        });
+        sheet.addActionRow(tr("Отмена", "Cancel"), Color.parseColor("#8E8E93"), sheet::dismiss);
+        sheet.show();
+    }
+
     private void refreshLibrary() {
         visibleDocs.clear();
         File[] files = libDir().listFiles();
@@ -2004,7 +2131,13 @@ public class MainActivity extends Activity {
                 String rawName = sep >= 0 ? fn.substring(sep + 2) : fn;
                 if (!isSupportedFile(rawName)) continue;
                 String kind = fileKind(rawName);
-                if (!"all".equals(libFilter) && !libFilter.equals(kind)) continue;
+                if (libFilter.startsWith("cat:")) {
+                    String wantCat = libFilter.substring(4);
+                    String bookCat = prefs.getString("cat_" + docId, "");
+                    if (!wantCat.equals(bookCat)) continue;
+                } else if (!"all".equals(libFilter) && !libFilter.equals(kind)) {
+                    continue;
+                }
                 String customTitle = prefs.getString("title_" + docId, null);
                 DocItem item = new DocItem();
                 item.fileName = fn;
