@@ -456,13 +456,16 @@ public class MainActivity extends Activity {
     private File thumbDir() { File d = new File(getCacheDir(), "thumbs"); if (!d.exists()) d.mkdirs(); return d; }
 
     private void loadCoverAsync(DocItem item, ImageView iv) {
+        Object prevTag = iv.getTag();
         iv.setTag(item.fileName);
         Bitmap cached = thumbCache.get(item.fileName);
         if (cached != null && !cached.isRecycled()) {
             iv.setImageBitmap(cached);
             return;
         }
-        iv.setImageBitmap(null);
+        if (prevTag != null && !item.fileName.equals(prevTag)) {
+            iv.setImageBitmap(null);
+        }
         new Thread(() -> {
             Bitmap bmp = getOrBuildCover(item);
             if (bmp != null) {
@@ -535,12 +538,19 @@ public class MainActivity extends Activity {
                     out = renderBookCoverBitmap(src, item.fileName, item.name);
                 }
             }
+            if (out == null) {
+                out = renderBookCoverBitmap(src, item.fileName, item.name);
+            }
             if (out != null) {
                 try (FileOutputStream fos = new FileOutputStream(tf)) {
                     out.compress(Bitmap.CompressFormat.JPEG, 88, fos);
                 }
             }
-        } catch (Exception ignored) {}
+        } catch (Exception ignored) {
+            if (out == null) {
+                try { out = renderBookCoverBitmap(src, item.fileName, item.name); } catch (Exception ignored2) {}
+            }
+        }
         return out;
     }
 
@@ -2585,9 +2595,15 @@ public class MainActivity extends Activity {
         for (DocItem it : visibleDocs) {
             if (it.fileName.equals(fileName)) { targetItem = it; break; }
         }
-        if (targetItem != null) {
-            loadCoverAsync(targetItem, coverIv);
+        if (targetItem == null) {
+            targetItem = new DocItem();
+            targetItem.fileName = fileName;
+            targetItem.name = title != null ? title : fileName;
+            targetItem.kind = fileKind(fileName);
         }
+        Bitmap instantFallback = renderBookCoverBitmap(new File(libDir(), fileName), fileName, targetItem.name);
+        coverIv.setImageBitmap(instantFallback);
+        loadCoverAsync(targetItem, coverIv);
 
         TextView titleTv = new TextView(this);
         titleTv.setText(title != null ? title : fileName);
