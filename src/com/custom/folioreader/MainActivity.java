@@ -279,19 +279,30 @@ public class MainActivity extends Activity {
         addLp.rightMargin = dp(8);
         addBtn.setLayoutParams(addLp);
         addBtn.setOnClickListener(v -> {
-            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-            i.addCategory(Intent.CATEGORY_OPENABLE);
-            i.setType("*/*");
-            i.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{
-                    "application/epub+zip",
-                    "application/pdf",
-                    "text/plain",
-                    "application/x-fictionbook+xml",
-                    "application/octet-stream",
-                    "image/*"
+            AppleSheet sheet = new AppleSheet(root, tr("Добавить", "Add"));
+            sheet.addActionRow(tr("Добавить файл / книгу", "Add File / Book"), Color.WHITE, () -> {
+                sheet.dismiss();
+                Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                i.addCategory(Intent.CATEGORY_OPENABLE);
+                i.setType("*/*");
+                i.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{
+                        "application/epub+zip",
+                        "application/pdf",
+                        "text/plain",
+                        "application/x-fictionbook+xml",
+                        "application/octet-stream",
+                        "image/*"
+                });
+                i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+                startActivityForResult(i, REQ_OPEN_FILE);
             });
-            i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
-            startActivityForResult(i, REQ_OPEN_FILE);
+            sheet.addActionRow(tr("Создать книгу из фото", "Create Book from Photos"), Color.WHITE, () -> {
+                sheet.dismiss();
+                pendingBookPhotos.clear();
+                showPhotoBookBuilderSheet();
+            });
+            sheet.addActionRow(tr("Отмена", "Cancel"), Color.parseColor("#FF453A"), sheet::dismiss);
+            sheet.show();
         });
         header.addView(addBtn);
 
@@ -2491,10 +2502,69 @@ public class MainActivity extends Activity {
         return bos.toByteArray();
     }
 
+    private static final int REQ_PICK_BOOK_PHOTOS = 1004;
+    private final List<Uri> pendingBookPhotos = new ArrayList<>();
+
+    private void showPhotoBookBuilderSheet() {
+        AppleSheet sheet = new AppleSheet(root,
+                tr("Книга из фото (", "Photo Book (") + pendingBookPhotos.size() + ")");
+
+        android.widget.EditText et = new android.widget.EditText(this);
+        et.setText(tr("Фотоальбом", "Photo Book"));
+        et.setHint(tr("Название книги", "Book Title"));
+        et.setTextColor(Color.WHITE);
+        et.setHintTextColor(Color.parseColor("#8E8E93"));
+        et.setSingleLine(true);
+        et.setBackground(pillBg(Color.parseColor("#22252C"), 12, Color.argb(40, 255, 255, 255)));
+        et.setPadding(dp(14), dp(12), dp(14), dp(12));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = dp(12);
+        sheet.getContent().addView(et, lp);
+
+        sheet.addActionRow(tr("+ Выбрать фото", "+ Pick Photos"), Color.WHITE, () -> {
+            sheet.dismiss();
+            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            i.addCategory(Intent.CATEGORY_OPENABLE);
+            i.setType("image/*");
+            i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+            startActivityForResult(i, REQ_PICK_BOOK_PHOTOS);
+        });
+
+        if (!pendingBookPhotos.isEmpty()) {
+            sheet.addActionRow(tr("✓ Создать книгу (", "✓ Create Book (") + pendingBookPhotos.size() + ")", Color.parseColor("#34C759"), () -> {
+                String title = et.getText().toString().trim();
+                if (title.isEmpty()) title = tr("Фотоальбом", "Photo Book");
+                List<Uri> copy = new ArrayList<>(pendingBookPhotos);
+                pendingBookPhotos.clear();
+                sheet.dismiss();
+                combineImagesIntoPdfBook(copy, title);
+            });
+        }
+
+        sheet.addActionRow(tr("Отмена", "Cancel"), Color.parseColor("#FF453A"), () -> {
+            pendingBookPhotos.clear();
+            sheet.dismiss();
+        });
+        sheet.show();
+    }
+
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
         if (resultCode != RESULT_OK || data == null) return;
+        if (requestCode == REQ_PICK_BOOK_PHOTOS) {
+            if (data.getClipData() != null) {
+                android.content.ClipData cd = data.getClipData();
+                for (int i = 0; i < cd.getItemCount(); i++) {
+                    Uri u = cd.getItemAt(i).getUri();
+                    if (u != null) pendingBookPhotos.add(u);
+                }
+            } else if (data.getData() != null) {
+                pendingBookPhotos.add(data.getData());
+            }
+            showPhotoBookBuilderSheet();
+            return;
+        }
         if (requestCode == REQ_OPEN_FILE) {
             if (data.getClipData() != null) {
                 android.content.ClipData cd = data.getClipData();

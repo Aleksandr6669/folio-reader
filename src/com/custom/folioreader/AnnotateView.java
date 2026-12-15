@@ -215,17 +215,25 @@ public class AnnotateView extends View {
     public float getZoom() { return zoom; }
 
     private Bitmap blurredBg;
+    private Bitmap adjacentBlurredBg;
+
+    private static Bitmap makeFrostedBg(Bitmap src) {
+        if (src == null || src.isRecycled()) return null;
+        try {
+            int sw = 120;
+            int sh = Math.max(80, Math.min(180, Math.round(120f * src.getHeight() / Math.max(1, src.getWidth()))));
+            Bitmap tiny = Bitmap.createScaledBitmap(src, sw, sh, true);
+            Bitmap b = AppleSheet.fastBlur(tiny, 3);
+            if (tiny != b) tiny.recycle();
+            return b;
+        } catch (Exception e) {
+            return null;
+        }
+    }
 
     public void setPageBitmaps(Bitmap bg, Bitmap existingOverlay) {
         this.bgBitmap = bg;
-        this.blurredBg = null;
-        if (bg != null && !bg.isRecycled()) {
-            try {
-                Bitmap tiny = Bitmap.createScaledBitmap(bg, 48, 48, true);
-                this.blurredBg = AppleSheet.fastBlur(tiny, 5);
-                if (tiny != this.blurredBg) tiny.recycle();
-            } catch (Exception ignored) {}
-        }
+        this.blurredBg = makeFrostedBg(bg);
         items.clear();
         selectItem(null, false);
         clearHistory();
@@ -248,6 +256,7 @@ public class AnnotateView extends View {
 
     private void recycleAdjacent() {
         adjacentBitmap = null;
+        adjacentBlurredBg = null;
     }
 
     /** Returns flattened overlay (freehand strokes + live text/stamp items) for saving/exporting. */
@@ -481,12 +490,12 @@ public class AnnotateView extends View {
             int paperBack = Color.parseColor("#E8E6E1");
             if (dragDir > 0) {
                 curlHelper.drawCurl(canvas, w, h, 1, dragOffset, curTouchY, paperBack,
-                        c -> { drawFrostedBackdrop(c, blurredBg); c.drawBitmap(adjacentBitmap, null, adjRect, bmpPaint); },
+                        c -> { drawFrostedBackdrop(c, adjacentBlurredBg != null ? adjacentBlurredBg : blurredBg); c.drawBitmap(adjacentBitmap, null, adjRect, bmpPaint); },
                         c -> drawCurrentComposite(c));
             } else {
                 curlHelper.drawCurl(canvas, w, h, -1, dragOffset, curTouchY, paperBack,
                         c -> drawCurrentComposite(c),
-                        c -> { drawFrostedBackdrop(c, blurredBg); c.drawBitmap(adjacentBitmap, null, adjRect, bmpPaint); });
+                        c -> { drawFrostedBackdrop(c, adjacentBlurredBg != null ? adjacentBlurredBg : blurredBg); c.drawBitmap(adjacentBitmap, null, adjRect, bmpPaint); });
             }
             return;
         }
@@ -543,6 +552,7 @@ public class AnnotateView extends View {
             pageListener.onFlipCompleted(dir);
             return;
         }
+        adjacentBlurredBg = makeFrostedBg(adjacentBitmap);
         dragDir = dir;
         dragOffset = 0f;
         curTouchY = getHeight() * 0.72f;
@@ -633,6 +643,7 @@ public class AnnotateView extends View {
                         draggingPage = true; dragDir = wantDir;
                         recycleAdjacent();
                         adjacentBitmap = pageListener.getAdjacentPageBitmap(wantDir);
+                        adjacentBlurredBg = makeFrostedBg(adjacentBitmap);
                     }
                 }
                 if (draggingPage) {
