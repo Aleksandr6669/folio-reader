@@ -57,6 +57,7 @@ public class MainActivity extends Activity {
     private FrameLayout root;
     private LinearLayout libraryView, libFiltersRow;
     private View libFilterIndicator;
+    private float lastBookPivotX = -1f, lastBookPivotY = -1f;
     private FrameLayout bookView;
     private FrameLayout canvasView;
 
@@ -364,7 +365,16 @@ public class MainActivity extends Activity {
         libGrid.setClipToPadding(false);
         libAdapter = new LibraryAdapter();
         libGrid.setAdapter(libAdapter);
-        libGrid.setOnItemClickListener((p, v, pos, id) -> openDocItem(visibleDocs.get(pos)));
+        libGrid.setOnItemClickListener((p, v, pos, id) -> {
+            if (v != null && root != null) {
+                int[] loc = new int[2], rLoc = new int[2];
+                v.getLocationOnScreen(loc);
+                root.getLocationOnScreen(rLoc);
+                lastBookPivotX = (loc[0] - rLoc[0]) + v.getWidth() * 0.5f;
+                lastBookPivotY = (loc[1] - rLoc[1]) + v.getHeight() * 0.42f;
+            }
+            openDocItem(visibleDocs.get(pos));
+        });
         libGrid.setOnItemLongClickListener((p, v, pos, id) -> {
             DocItem item = visibleDocs.get(pos);
             AppleSheet sheet = new AppleSheet(root, item.name);
@@ -1971,9 +1981,6 @@ public class MainActivity extends Activity {
     private void showScreen(int idx) {
         int prev = currentScreen;
         currentScreen = idx;
-        libraryView.setVisibility(idx == 0 ? View.VISIBLE : View.GONE);
-        bookView.setVisibility(idx == 1 ? View.VISIBLE : View.GONE);
-        canvasView.setVisibility(idx == 2 ? View.VISIBLE : View.GONE);
         applyImmersiveFullscreen();
         if (idx == 0 || idx == 1) {
             bookTopBar.setVisibility(View.GONE);
@@ -1983,19 +1990,58 @@ public class MainActivity extends Activity {
             canvasHudVisible = false;
             setCanvasEditMode(false);
         }
+
+        float px = (lastBookPivotX >= 0f) ? lastBookPivotX : (root.getWidth() * 0.5f);
+        float py = (lastBookPivotY >= 0f) ? lastBookPivotY : (root.getHeight() * 0.5f);
+
         if (prev == 0 && (idx == 1 || idx == 2)) {
+            libraryView.setVisibility(View.GONE);
+            bookView.setVisibility(idx == 1 ? View.VISIBLE : View.GONE);
+            canvasView.setVisibility(idx == 2 ? View.VISIBLE : View.GONE);
             View target = (idx == 1) ? bookView : canvasView;
             target.animate().cancel();
-            target.setScaleX(0.88f);
-            target.setScaleY(0.88f);
+            target.setPivotX(px);
+            target.setPivotY(py);
+            target.setScaleX(0.24f);
+            target.setScaleY(0.24f);
             target.setAlpha(0f);
             target.animate()
                     .scaleX(1f)
                     .scaleY(1f)
                     .alpha(1f)
-                    .setDuration(260)
-                    .setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f))
+                    .setDuration(280)
+                    .setInterpolator(new android.view.animation.DecelerateInterpolator(1.7f))
+                    .withEndAction(null)
                     .start();
+        } else if ((prev == 1 || prev == 2) && idx == 0) {
+            libraryView.setVisibility(View.VISIBLE);
+            final View leaving = (prev == 1) ? bookView : canvasView;
+            if (prev == 1) canvasView.setVisibility(View.GONE);
+            else bookView.setVisibility(View.GONE);
+            leaving.setVisibility(View.VISIBLE);
+            leaving.animate().cancel();
+            leaving.setPivotX(px);
+            leaving.setPivotY(py);
+            leaving.setScaleX(1f);
+            leaving.setScaleY(1f);
+            leaving.setAlpha(1f);
+            leaving.animate()
+                    .scaleX(0.24f)
+                    .scaleY(0.24f)
+                    .alpha(0f)
+                    .setDuration(240)
+                    .setInterpolator(new android.view.animation.DecelerateInterpolator(1.5f))
+                    .withEndAction(() -> {
+                        leaving.setVisibility(View.GONE);
+                        leaving.setScaleX(1f);
+                        leaving.setScaleY(1f);
+                        leaving.setAlpha(1f);
+                    })
+                    .start();
+        } else {
+            libraryView.setVisibility(idx == 0 ? View.VISIBLE : View.GONE);
+            bookView.setVisibility(idx == 1 ? View.VISIBLE : View.GONE);
+            canvasView.setVisibility(idx == 2 ? View.VISIBLE : View.GONE);
         }
     }
 
