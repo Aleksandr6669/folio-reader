@@ -74,6 +74,7 @@ public class MainActivity extends Activity {
     private Button bookVoiceBtn, bookPrevBtn, bookNextBtn;
     private VoiceReader voiceReader;
     private boolean langEn = false;
+    private boolean appBeige = false;
     private JSONArray currentChapters;
     private int currentChapterIdx = 0;
 
@@ -116,6 +117,7 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         prefs = getSharedPreferences("folio_prefs", MODE_PRIVATE);
         langEn = prefs.getBoolean("lang_en", false);
+        appBeige = prefs.getBoolean("app_beige", false);
 
         voiceReader = new VoiceReader(this);
         voiceReader.setVoiceId(prefs.getString("tts_voice_id", VoiceReader.VOICE_ONLINE_GOOGLE));
@@ -276,7 +278,9 @@ public class MainActivity extends Activity {
         libraryView.setOrientation(LinearLayout.VERTICAL);
         libraryView.setBackground(new GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{Color.parseColor("#0B0D14"), Color.parseColor("#141926")}));
+                appBeige
+                        ? new int[]{Color.parseColor("#F6EFE2"), Color.parseColor("#EAE0CE")}
+                        : new int[]{Color.parseColor("#0B0D14"), Color.parseColor("#141926")}));
 
         // Header
         LinearLayout header = new LinearLayout(this);
@@ -286,12 +290,14 @@ public class MainActivity extends Activity {
 
         TextView title = new TextView(this);
         title.setText(tr("Библиотека", "Library"));
-        title.setTextColor(Color.WHITE);
+        title.setTextColor(appBeige ? Color.parseColor("#2B2318") : Color.WHITE);
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 28f);
         title.setTypeface(Typeface.SERIF, Typeface.BOLD);
         header.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        Button libSetBtn = makeBtn("⚙", Color.parseColor("#22252C"), Color.WHITE);
+        Button libSetBtn = makeBtn("⚙",
+                appBeige ? Color.parseColor("#E4D8C3") : Color.parseColor("#22252C"),
+                appBeige ? Color.parseColor("#2B2318") : Color.WHITE);
         libSetBtn.setOnClickListener(v -> showBookSettingsDialog());
         header.addView(libSetBtn);
         libraryView.addView(header);
@@ -605,14 +611,17 @@ public class MainActivity extends Activity {
             card.setOrientation(LinearLayout.VERTICAL);
             card.setPadding(dp(4), dp(4), dp(4), dp(6));
 
-            // Book cover frame
+            // Book cover frame (classic 2:3 rectangular book proportions, full uncropped cover)
             FrameLayout coverBox = new FrameLayout(MainActivity.this);
-            coverBox.setBackground(pillBg(Color.parseColor("#1E2028"), 10, Color.argb(35, 255, 255, 255)));
+            coverBox.setBackground(pillBg(
+                    appBeige ? Color.parseColor("#E4D8C3") : Color.parseColor("#1E2028"),
+                    10,
+                    appBeige ? Color.argb(45, 43, 35, 24) : Color.argb(35, 255, 255, 255)));
             coverBox.setClipToOutline(true);
             coverBox.setElevation(dp(6));
 
             ImageView iv = new ImageView(MainActivity.this);
-            iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
             coverBox.addView(iv, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
             loadCoverAsync(item, iv);
 
@@ -639,11 +648,11 @@ public class MainActivity extends Activity {
             blp.setMargins(0, 0, dp(6), dp(6));
             coverBox.addView(badge, blp);
 
-            card.addView(coverBox, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(192)));
+            card.addView(coverBox, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(224)));
 
             TextView tvName = new TextView(MainActivity.this);
             tvName.setText(item.name.replaceFirst("\\.[^.]+$", ""));
-            tvName.setTextColor(Color.WHITE);
+            tvName.setTextColor(appBeige ? Color.parseColor("#2B2318") : Color.WHITE);
             tvName.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
             tvName.setTypeface(Typeface.DEFAULT_BOLD);
             tvName.setMaxLines(2);
@@ -1149,6 +1158,20 @@ public class MainActivity extends Activity {
             sheet.dismiss();
             showLangPickerSheet(tr("Язык перевода", "Translate to"), "trans_target", false);
         });
+
+        sheet.addSectionLabel(tr("Тема оформления", "App Theme"));
+        sheet.addSegmented(
+                new String[]{tr("Тёмная", "Dark"), tr("Бежевая", "Beige")},
+                appBeige ? 1 : 0,
+                idx -> {
+                    boolean wantBeige = (idx == 1);
+                    if (wantBeige != appBeige) {
+                        appBeige = wantBeige;
+                        prefs.edit().putBoolean("app_beige", appBeige).apply();
+                        sheet.dismiss();
+                        recreate();
+                    }
+                });
 
         sheet.addSectionLabel(tr("Язык интерфейса", "Interface Language"));
         sheet.addSegmented(new String[]{"Русский", "English"}, langEn ? 1 : 0, idx -> {
