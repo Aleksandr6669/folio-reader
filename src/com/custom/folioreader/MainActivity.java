@@ -300,10 +300,9 @@ public class MainActivity extends Activity {
         header.addView(libSetBtn);
         libraryView.addView(header);
 
-        // Filter pills (hidden for clean Apple Books look — all items shown with format badges)
+        // Filter pills
         HorizontalScrollView filterScroll = new HorizontalScrollView(this);
         filterScroll.setHorizontalScrollBarEnabled(false);
-        filterScroll.setVisibility(View.GONE);
         LinearLayout filters = new LinearLayout(this);
         filters.setOrientation(LinearLayout.HORIZONTAL);
         filters.setPadding(dp(24), dp(2), dp(24), dp(12));
@@ -980,7 +979,14 @@ public class MainActivity extends Activity {
 
     private void loadCurrentChapter(int page) {
         if (currentChapters == null || currentChapterIdx < 0 || currentChapterIdx >= currentChapters.length()) return;
-        bookPageView.setChapterBounds(currentChapterIdx > 0, currentChapterIdx + 1 < currentChapters.length());
+        boolean hasNext = currentChapterIdx + 1 < currentChapters.length();
+        bookPageView.setChapterBounds(currentChapterIdx > 0, hasNext);
+        if (hasNext) {
+            JSONObject nextCh = currentChapters.optJSONObject(currentChapterIdx + 1);
+            bookPageView.setNextChapterPreviewHtml(nextCh != null ? nextCh.optString("html", "") : "");
+        } else {
+            bookPageView.setNextChapterPreviewHtml(null);
+        }
         JSONObject ch = currentChapters.optJSONObject(currentChapterIdx);
         if (ch != null && ch.optBoolean("isCover", false)) {
             String title = (bookTitleTxt != null && bookTitleTxt.getText() != null) ? bookTitleTxt.getText().toString() : "";

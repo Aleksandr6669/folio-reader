@@ -421,10 +421,58 @@ public class BookPageView extends View {
     }
 
     private boolean hasPrevChapter = false, hasNextChapter = false;
+    private StaticLayout nextChapterPreviewLayout = null;
 
     public void setChapterBounds(boolean prev, boolean next) {
         this.hasPrevChapter = prev;
         this.hasNextChapter = next;
+    }
+
+    public void setNextChapterPreviewHtml(String html) {
+        if (html == null || html.trim().isEmpty()) {
+            this.nextChapterPreviewLayout = null;
+            return;
+        }
+        final String safe = html.length() > 4000 ? html.substring(0, 4000) : html;
+        post(() -> {
+            int availW = getWidth() - padH * 2;
+            int availH = getHeight() - padTop - padBot;
+            if (availW <= 100 || availH <= 100) return;
+            try {
+                CharSequence cs = Html.fromHtml(safe, Html.FROM_HTML_MODE_LEGACY);
+                StaticLayout full = StaticLayout.Builder
+                        .obtain(cs, 0, cs.length(), textPaint, availW)
+                        .setLineSpacing(0f, 1.48f)
+                        .setIncludePad(true)
+                        .build();
+                int endLine = 0;
+                int total = full.getLineCount();
+                while (endLine < total && full.getLineBottom(endLine) <= availH) endLine++;
+                if (endLine <= 0 && total > 0) endLine = 1;
+                if (endLine > 0) {
+                    CharSequence sub = cs.subSequence(0, full.getLineEnd(endLine - 1));
+                    nextChapterPreviewLayout = StaticLayout.Builder
+                            .obtain(sub, 0, sub.length(), textPaint, availW)
+                            .setLineSpacing(0f, 1.48f)
+                            .setIncludePad(true)
+                            .build();
+                } else {
+                    nextChapterPreviewLayout = null;
+                }
+            } catch (Exception e) {
+                nextChapterPreviewLayout = null;
+            }
+        });
+    }
+
+    private void drawNextChapterPreview(Canvas canvas, int w, int h) {
+        canvas.drawRect(0, 0, w, h, bgPaint);
+        if (nextChapterPreviewLayout != null) {
+            canvas.save();
+            canvas.translate(padH, padTop);
+            nextChapterPreviewLayout.draw(canvas);
+            canvas.restore();
+        }
     }
 
     @Override
@@ -442,7 +490,7 @@ public class BookPageView extends View {
             curlHelper.drawCurl(canvas, w, h, 1, dragOffset, curTouchY, bgColor,
                     c -> {
                         if (currentPage + 1 < pages.size()) drawPageContent(c, currentPage + 1);
-                        else c.drawRect(0, 0, w, h, bgPaint);
+                        else drawNextChapterPreview(c, w, h);
                     },
                     c -> drawPageContent(c, currentPage));
         } else if (dragDir < 0 && (currentPage - 1 >= 0 || hasPrevChapter)) {
