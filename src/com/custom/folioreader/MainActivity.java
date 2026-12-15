@@ -740,12 +740,12 @@ public class MainActivity extends Activity {
             @Override
             public void onToggleHud() {
                 boolean show = bookTopBar.getVisibility() != View.VISIBLE;
-                bookTopBar.setVisibility(show ? View.VISIBLE : View.GONE);
-                bookBotBar.setVisibility(show ? View.VISIBLE : View.GONE);
                 if (show) {
                     applyBarBlur(bookTopBar, bookPageView, true);
                     applyBarBlur(bookBotBar, bookPageView, false);
                 }
+                animateHudBar(bookTopBar, show, true);
+                animateHudBar(bookBotBar, show, false);
             }
             @Override
             public void onTextSelected(String word, String sentence, String paragraph) {
@@ -1902,8 +1902,6 @@ public class MainActivity extends Activity {
         canvasEditTopPill.setVisibility(edit ? View.VISIBLE : View.GONE);
         canvasBotDock.setVisibility(edit ? View.VISIBLE : View.GONE);
         boolean showTop = !edit && canvasHudVisible;
-        canvasTopPill.setVisibility(showTop ? View.VISIBLE : View.GONE);
-        canvasReadBotPill.setVisibility(showTop ? View.VISIBLE : View.GONE);
         if (edit) {
             applyBarBlur(canvasEditTopPill, annotateView, true);
             applyBarBlur(canvasBotDock, annotateView, false);
@@ -1911,6 +1909,38 @@ public class MainActivity extends Activity {
         if (showTop) {
             applyBarBlur(canvasTopPill, annotateView, true);
             applyBarBlur(canvasReadBotPill, annotateView, false);
+        }
+        animateHudBar(canvasTopPill, showTop, true);
+        animateHudBar(canvasReadBotPill, showTop, false);
+    }
+
+    private void animateHudBar(View bar, boolean show, boolean fromTop) {
+        if (bar == null) return;
+        float offY = fromTop ? -dp(96) : dp(96);
+        bar.animate().cancel();
+        if (show) {
+            if (bar.getVisibility() != View.VISIBLE) {
+                bar.setVisibility(View.VISIBLE);
+                bar.setTranslationY(offY);
+                bar.setAlpha(0f);
+            }
+            bar.animate()
+                    .translationY(0f)
+                    .alpha(1f)
+                    .setDuration(220)
+                    .setInterpolator(new android.view.animation.DecelerateInterpolator(1.5f))
+                    .withEndAction(null)
+                    .start();
+        } else {
+            if (bar.getVisibility() == View.VISIBLE) {
+                bar.animate()
+                        .translationY(offY)
+                        .alpha(0f)
+                        .setDuration(180)
+                        .setInterpolator(new android.view.animation.DecelerateInterpolator())
+                        .withEndAction(() -> bar.setVisibility(View.GONE))
+                        .start();
+            }
         }
     }
 
