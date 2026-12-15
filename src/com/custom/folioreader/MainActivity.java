@@ -1637,7 +1637,9 @@ public class MainActivity extends Activity {
         return BitmapFactory.decodeFile(f.getAbsolutePath(), opts);
     }
 
+    private static final long CACHE_RAM_BUDGET_BYTES = 120L * 1024L * 1024L; // 120 MB RAM cap
     private final Map<Integer, Bitmap> imgPreviewCache = new HashMap<>();
+    private long imgCacheBytes = 0L;
     private volatile int imgRenderSeq = 0;
 
     private Bitmap buildImagePage(int idx) {
@@ -1645,31 +1647,45 @@ public class MainActivity extends Activity {
         DocItem di = imageDocs.get(idx);
         File f = new File(libDir(), di.fileName);
         if (!f.exists()) return null;
-        return decodeSampledBitmap(f, 1150, Bitmap.Config.ARGB_8888);
+        return decodeSampledBitmap(f, 760, Bitmap.Config.RGB_565);
+    }
+
+    private void putImageCache(int idx, Bitmap bmp, int centerIdx) {
+        synchronized (imgPreviewCache) {
+            Bitmap prev = imgPreviewCache.put(idx, bmp);
+            if (prev != null) imgCacheBytes -= prev.getAllocationByteCount();
+            imgCacheBytes += bmp.getAllocationByteCount();
+            // Evict furthest pages ONLY if RAM budget (120 MB) is exceeded
+            while (imgCacheBytes > CACHE_RAM_BUDGET_BYTES && imgPreviewCache.size() > 5) {
+                int worstKey = -1, worstDist = -1;
+                for (Integer k : imgPreviewCache.keySet()) {
+                    int d = Math.abs(k - centerIdx);
+                    if (d > worstDist) { worstDist = d; worstKey = k; }
+                }
+                if (worstKey < 0) break;
+                Bitmap rem = imgPreviewCache.remove(worstKey);
+                if (rem != null) imgCacheBytes -= rem.getAllocationByteCount();
+            }
+        }
     }
 
     private void prefetchImageNeighbors(int centerIdx, int seq) {
         pdfExec.execute(() -> {
-            int[] offsets = {1, -1, 2, -2};
-            for (int off : offsets) {
+            int total = imageDocs.size();
+            for (int dist = 1; dist < total; dist++) {
                 if (seq != imgRenderSeq) return;
-                int idx = centerIdx + off;
-                if (idx < 0 || idx >= imageDocs.size()) continue;
-                synchronized (imgPreviewCache) {
-                    if (imgPreviewCache.containsKey(idx)) continue;
-                }
-                Bitmap bmp = buildImagePage(idx);
-                if (bmp != null) {
+                int[] candidates = {centerIdx + dist, centerIdx - dist};
+                for (int idx : candidates) {
+                    if (seq != imgRenderSeq) return;
+                    if (idx < 0 || idx >= total) continue;
                     synchronized (imgPreviewCache) {
-                        if (seq == imgRenderSeq) imgPreviewCache.put(idx, bmp);
+                        if (imgPreviewCache.containsKey(idx)) continue;
+                        if (imgCacheBytes >= CACHE_RAM_BUDGET_BYTES && dist > 3) return;
                     }
-                }
-            }
-            synchronized (imgPreviewCache) {
-                java.util.Iterator<Map.Entry<Integer, Bitmap>> it = imgPreviewCache.entrySet().iterator();
-                while (it.hasNext()) {
-                    Map.Entry<Integer, Bitmap> e = it.next();
-                    if (Math.abs(e.getKey() - centerIdx) > 2) it.remove();
+                    Bitmap bmp = buildImagePage(idx);
+                    if (bmp != null && seq == imgRenderSeq) {
+                        putImageCache(idx, bmp, centerIdx);
+                    }
                 }
             }
         });
@@ -1706,9 +1722,7 @@ public class MainActivity extends Activity {
             if (seq != imgRenderSeq) return;
             Bitmap bmp = buildImagePage(targetIdx);
             if (bmp == null || seq != imgRenderSeq) return;
-            synchronized (imgPreviewCache) {
-                imgPreviewCache.put(targetIdx, bmp);
-            }
+            putImageCache(targetIdx, bmp, targetIdx);
             File ovFile = new File(overlayDir(), docId + "_img.png");
             Bitmap ov = ovFile.exists() ? BitmapFactory.decodeFile(ovFile.getAbsolutePath()) : null;
             runOnUiThread(() -> {
@@ -1722,6 +1736,7 @@ public class MainActivity extends Activity {
     private final Object pdfLock = new Object();       // ONLY for PdfRenderer (background thread ONLY!)
     private final Object pdfCacheLock = new Object();  // Fast <0.01ms Map lookup (safe on UI thread!)
     private final Map<Integer, Bitmap> pdfPreviewCache = new HashMap<>();
+    private long pdfCacheBytes = 0L;
     private final java.util.concurrent.ExecutorService pdfExec = java.util.concurrent.Executors.newSingleThreadExecutor();
     private volatile int pdfRenderSeq = 0;
 
@@ -1738,35 +1753,53 @@ public class MainActivity extends Activity {
         return bmp;
     }
 
+    private void putPdfCache(int idx, Bitmap bmp, int centerIdx) {
+        synchronized (pdfCacheLock) {
+            Bitmap prev = pdfPreviewCache.put(idx, bmp);
+            if (prev != null) pdfCacheBytes -= prev.getAllocationByteCount();
+            pdfCacheBytes += bmp.getAllocationByteCount();
+            // Evict furthest pages ONLY if 120 MB RAM budget is exceeded
+            while (pdfCacheBytes > CACHE_RAM_BUDGET_BYTES && pdfPreviewCache.size() > 5) {
+                int worstKey = -1, worstDist = -1;
+                for (Integer k : pdfPreviewCache.keySet()) {
+                    int d = Math.abs(k - centerIdx);
+                    if (d > worstDist) { worstDist = d; worstKey = k; }
+                }
+                if (worstKey < 0) break;
+                Bitmap rem = pdfPreviewCache.remove(worstKey);
+                if (rem != null) pdfCacheBytes -= rem.getAllocationByteCount();
+            }
+        }
+    }
+
     private void prefetchPdfNeighbors(int centerIdx, int seq) {
         pdfExec.execute(() -> {
-            // Keep 5 crisp 1080px pages in RAM: current + 2 ahead + 2 behind
-            int[] offsets = {1, -1, 2, -2};
-            for (int off : offsets) {
-                if (seq != pdfRenderSeq) return;
-                int idx = centerIdx + off;
-                synchronized (pdfCacheLock) {
-                    if (pdfPreviewCache.containsKey(idx)) continue;
-                }
-                Bitmap bmp = null;
-                synchronized (pdfLock) {
-                    if (pdfRenderer == null || idx < 0 || idx >= pdfRenderer.getPageCount()) continue;
-                    try {
-                        bmp = renderPdfPageLocked(idx, 1080);
-                    } catch (Exception ignored) {}
-                }
-                if (bmp != null) {
-                    synchronized (pdfCacheLock) {
-                        if (seq == pdfRenderSeq) pdfPreviewCache.put(idx, bmp);
-                    }
-                }
+            int total;
+            synchronized (pdfLock) {
+                if (pdfRenderer == null) return;
+                total = pdfRenderer.getPageCount();
             }
-            // Evict pages further than 2 away to keep RAM clean
-            synchronized (pdfCacheLock) {
-                java.util.Iterator<Map.Entry<Integer, Bitmap>> it = pdfPreviewCache.entrySet().iterator();
-                while (it.hasNext()) {
-                    Map.Entry<Integer, Bitmap> e = it.next();
-                    if (Math.abs(e.getKey() - centerIdx) > 2) it.remove();
+            // Stream outward from current page until whole PDF or 120 MB RAM cap is filled!
+            for (int dist = 1; dist < total; dist++) {
+                if (seq != pdfRenderSeq) return;
+                int[] candidates = {centerIdx + dist, centerIdx - dist};
+                for (int idx : candidates) {
+                    if (seq != pdfRenderSeq) return;
+                    if (idx < 0 || idx >= total) continue;
+                    synchronized (pdfCacheLock) {
+                        if (pdfPreviewCache.containsKey(idx)) continue;
+                        if (pdfCacheBytes >= CACHE_RAM_BUDGET_BYTES && dist > 3) return;
+                    }
+                    Bitmap bmp = null;
+                    synchronized (pdfLock) {
+                        if (pdfRenderer == null || idx < 0 || idx >= pdfRenderer.getPageCount()) continue;
+                        try {
+                            bmp = renderPdfPageLocked(idx, 720);
+                        } catch (Exception ignored) {}
+                    }
+                    if (bmp != null && seq == pdfRenderSeq) {
+                        putPdfCache(idx, bmp, centerIdx);
+                    }
                 }
             }
         });
@@ -1804,7 +1837,7 @@ public class MainActivity extends Activity {
         prefs.edit().putInt("pdf_" + docId, targetIdx).apply();
         pdfPageLbl.setText((targetIdx + 1) + " / " + pdfRenderer.getPageCount());
 
-        // 1. If already in our crisp 1080px RAM cache -> show immediately (0ms, zero stutter!)
+        // 1. If already in RAM cache -> show immediately (0ms, zero stutter!)
         Bitmap cached;
         synchronized (pdfCacheLock) {
             cached = pdfPreviewCache.get(targetIdx);
@@ -1817,18 +1850,16 @@ public class MainActivity extends Activity {
             return;
         }
 
-        // 2. Otherwise render in background at crisp 1080px, show, and prefetch neighbors
+        // 2. Otherwise render fast 720px page in background, show, and stream whole book into RAM
         pdfExec.execute(() -> {
             if (seq != pdfRenderSeq) return;
             Bitmap bmp;
             synchronized (pdfLock) {
                 if (pdfRenderer == null || seq != pdfRenderSeq) return;
-                bmp = renderPdfPageLocked(targetIdx, 1080);
+                bmp = renderPdfPageLocked(targetIdx, 720);
             }
             if (bmp == null || seq != pdfRenderSeq) return;
-            synchronized (pdfCacheLock) {
-                pdfPreviewCache.put(targetIdx, bmp);
-            }
+            putPdfCache(targetIdx, bmp, targetIdx);
             File ovFile = new File(overlayDir(), docId + "_p" + targetIdx + ".png");
             Bitmap ov = ovFile.exists() ? BitmapFactory.decodeFile(ovFile.getAbsolutePath()) : null;
             runOnUiThread(() -> {
@@ -2176,11 +2207,11 @@ public class MainActivity extends Activity {
 
     private void closePdf() {
         pdfRenderSeq++;
-        synchronized (pdfLock) {
-            for (Bitmap b : pdfPreviewCache.values()) {
-                if (b != null && !b.isRecycled()) b.recycle();
-            }
+        synchronized (pdfCacheLock) {
             pdfPreviewCache.clear();
+            pdfCacheBytes = 0L;
+        }
+        synchronized (pdfLock) {
             try { if (pdfRenderer != null) pdfRenderer.close(); } catch (Exception ignored) {}
             try { if (pdfPfd != null) pdfPfd.close(); } catch (Exception ignored) {}
             pdfRenderer = null;
