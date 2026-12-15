@@ -82,6 +82,7 @@ public class MainActivity extends Activity {
     // PDF / Image Reader & Annotator
     private AnnotateView annotateView;
     private LinearLayout canvasTopPill, canvasEditTopPill, canvasReadBotPill, elementBar;
+    private Button canvasBmBtn, canvasEditBtn, canvasSettingsBtn, canvasPrevBtn, canvasNextBtn, canvasDoneBtn, canvasSaveEditBtn;
     private HorizontalScrollView canvasBotDock;
     private TextView canvasTitleTxt, canvasEditTitleTxt, pdfPageLbl, canvasLoadingTxt;
     private LinearLayout canvasLoadingOverlay;
@@ -1333,6 +1334,14 @@ public class MainActivity extends Activity {
             boolean nextCh = (!bookPageView.hasNextPage() && currentChapters != null && currentChapterIdx + 1 < currentChapters.length());
             bookNextBtn.setText(nextCh ? tr("След. глава →", "Next Ch. →") : tr("Вперёд →", "Next →"));
         }
+        if (canvasBmBtn != null) canvasBmBtn.setText(tr("⚑ Закладки", "⚑ Bookmarks"));
+        if (canvasEditBtn != null) canvasEditBtn.setText(tr("✎ Редактировать", "✎ Edit"));
+        if (canvasSettingsBtn != null) canvasSettingsBtn.setText(tr("⚙ Настройки", "⚙ Settings"));
+        if (canvasPrevBtn != null) canvasPrevBtn.setText(tr("← Назад", "← Prev"));
+        if (canvasNextBtn != null) canvasNextBtn.setText(tr("Вперёд →", "Next →"));
+        if (canvasDoneBtn != null) canvasDoneBtn.setText(tr("✓ Готово", "✓ Done"));
+        if (canvasSaveEditBtn != null) canvasSaveEditBtn.setText(tr("↗ Экспорт", "↗ Export"));
+        if (inlineEdit != null) inlineEdit.setHint(tr("Введите текст...", "Type text..."));
     }
 
     private void showInterfaceLangPickerSheet(AppleSheet settingsSheet) {
@@ -1530,13 +1539,7 @@ public class MainActivity extends Activity {
         canvasTopPill.setElevation(dp(8));
 
         canvasTitleTxt = new TextView(this);
-        canvasTitleTxt.setTextColor(Color.WHITE);
-        canvasTitleTxt.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
-        canvasTitleTxt.setTypeface(Typeface.DEFAULT_BOLD);
-        canvasTitleTxt.setGravity(Gravity.CENTER);
-        canvasTitleTxt.setSingleLine(true);
-        canvasTitleTxt.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        canvasTitleTxt.setPadding(dp(12), 0, dp(12), dp(6));
+        canvasTitleTxt.setVisibility(View.GONE);
         canvasTopPill.addView(canvasTitleTxt, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         HorizontalScrollView readActScroll = new HorizontalScrollView(this);
@@ -1553,23 +1556,23 @@ public class MainActivity extends Activity {
         back.setOnClickListener(v -> { saveCurrentOverlay(); showScreen(0); });
         readTopRow.addView(back);
 
-        Button editBtn = makeBtn(tr("✎ Редактировать", "✎ Edit"), Color.WHITE, Color.parseColor("#0E0F12"));
-        LinearLayout.LayoutParams editLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        editLp.rightMargin = dp(8);
-        editBtn.setLayoutParams(editLp);
-        editBtn.setOnClickListener(v -> setCanvasEditMode(true));
-        readTopRow.addView(editBtn);
-
-        Button cBmBtn = makeBtn(tr("⚑ Закладки", "⚑ Bookmarks"), Color.parseColor("#22252C"), Color.parseColor("#FF453A"));
+        canvasBmBtn = makeBtn(tr("⚑ Закладки", "⚑ Bookmarks"), Color.parseColor("#22252C"), Color.parseColor("#FF453A"));
         LinearLayout.LayoutParams cbmLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         cbmLp.rightMargin = dp(8);
-        cBmBtn.setLayoutParams(cbmLp);
-        cBmBtn.setOnClickListener(v -> showBookmarksDialog());
-        readTopRow.addView(cBmBtn);
+        canvasBmBtn.setLayoutParams(cbmLp);
+        canvasBmBtn.setOnClickListener(v -> showBookmarksDialog());
+        readTopRow.addView(canvasBmBtn);
 
-        Button saveReadBtn = makeBtn(tr("↓ Сохранить", "↓ Save"), Color.parseColor("#22252C"), Color.WHITE);
-        saveReadBtn.setOnClickListener(v -> showSaveDialog());
-        readTopRow.addView(saveReadBtn);
+        canvasEditBtn = makeBtn(tr("✎ Редактировать", "✎ Edit"), Color.parseColor("#22252C"), Color.WHITE);
+        LinearLayout.LayoutParams editLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        editLp.rightMargin = dp(8);
+        canvasEditBtn.setLayoutParams(editLp);
+        canvasEditBtn.setOnClickListener(v -> setCanvasEditMode(true));
+        readTopRow.addView(canvasEditBtn);
+
+        canvasSettingsBtn = makeBtn(tr("⚙ Настройки", "⚙ Settings"), Color.parseColor("#22252C"), Color.WHITE);
+        canvasSettingsBtn.setOnClickListener(v -> showBookSettingsDialog());
+        readTopRow.addView(canvasSettingsBtn);
 
         readActScroll.addView(readTopRow);
         canvasTopPill.addView(readActScroll);
@@ -1586,9 +1589,9 @@ public class MainActivity extends Activity {
         canvasReadBotPill.setElevation(dp(8));
 
         FrameLayout pdfBotInner = new FrameLayout(this);
-        Button pPrev = makeBtn(tr("← Назад", "← Prev"), Color.parseColor("#2A2D38"), Color.WHITE);
-        pPrev.setOnClickListener(v -> annotateView.flipPageAnimated(-1));
-        pdfBotInner.addView(pPrev, new FrameLayout.LayoutParams(
+        canvasPrevBtn = makeBtn(tr("← Назад", "← Prev"), Color.parseColor("#2A2D38"), Color.WHITE);
+        canvasPrevBtn.setOnClickListener(v -> annotateView.flipPageAnimated(-1));
+        pdfBotInner.addView(canvasPrevBtn, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.START | Gravity.CENTER_VERTICAL));
 
         pdfPageLbl = new TextView(this);
@@ -1598,9 +1601,9 @@ public class MainActivity extends Activity {
         pdfBotInner.addView(pdfPageLbl, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
 
-        Button pNext = makeBtn(tr("Вперёд →", "Next →"), Color.parseColor("#2A2D38"), Color.WHITE);
-        pNext.setOnClickListener(v -> annotateView.flipPageAnimated(1));
-        pdfBotInner.addView(pNext, new FrameLayout.LayoutParams(
+        canvasNextBtn = makeBtn(tr("Вперёд →", "Next →"), Color.parseColor("#2A2D38"), Color.WHITE);
+        canvasNextBtn.setOnClickListener(v -> annotateView.flipPageAnimated(1));
+        pdfBotInner.addView(canvasNextBtn, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.END | Gravity.CENTER_VERTICAL));
 
         canvasReadBotPill.addView(pdfBotInner, new LinearLayout.LayoutParams(
@@ -1609,7 +1612,7 @@ public class MainActivity extends Activity {
         canvasView.addView(canvasReadBotPill, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
 
-        // Edit Mode Top Bar (Full-width edge-to-edge, Row 1 = Centered Title, Row 2 = Actions)
+        // Edit Mode Top Bar (Full-width edge-to-edge, no filename title)
         canvasEditTopPill = new LinearLayout(this);
         canvasEditTopPill.setOrientation(LinearLayout.VERTICAL);
         canvasEditTopPill.setBackgroundColor(Color.argb(244, 20, 22, 28));
@@ -1617,13 +1620,7 @@ public class MainActivity extends Activity {
         canvasEditTopPill.setElevation(dp(8));
 
         canvasEditTitleTxt = new TextView(this);
-        canvasEditTitleTxt.setTextColor(Color.WHITE);
-        canvasEditTitleTxt.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
-        canvasEditTitleTxt.setTypeface(Typeface.DEFAULT_BOLD);
-        canvasEditTitleTxt.setGravity(Gravity.CENTER);
-        canvasEditTitleTxt.setSingleLine(true);
-        canvasEditTitleTxt.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        canvasEditTitleTxt.setPadding(dp(8), 0, dp(8), dp(6));
+        canvasEditTitleTxt.setVisibility(View.GONE);
         canvasEditTopPill.addView(canvasEditTitleTxt, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         HorizontalScrollView editActScroll = new HorizontalScrollView(this);
@@ -1632,16 +1629,16 @@ public class MainActivity extends Activity {
         editTopRow.setOrientation(LinearLayout.HORIZONTAL);
         editTopRow.setGravity(Gravity.CENTER_VERTICAL);
 
-        Button doneBtn = makeBtn(tr("✓ Готово", "✓ Done"), Color.WHITE, Color.parseColor("#0E0F12"));
+        canvasDoneBtn = makeBtn(tr("✓ Готово", "✓ Done"), Color.WHITE, Color.parseColor("#0E0F12"));
         LinearLayout.LayoutParams dLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         dLp.rightMargin = dp(6);
-        doneBtn.setLayoutParams(dLp);
-        doneBtn.setOnClickListener(v -> {
+        canvasDoneBtn.setLayoutParams(dLp);
+        canvasDoneBtn.setOnClickListener(v -> {
             saveCurrentOverlay();
             if ("book".equals(currentKind)) showScreen(1);
             else setCanvasEditMode(false);
         });
-        editTopRow.addView(doneBtn);
+        editTopRow.addView(canvasDoneBtn);
 
         Button undoBtn = makeBtn("↩", Color.parseColor("#22252C"), Color.WHITE);
         LinearLayout.LayoutParams uLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -1671,9 +1668,9 @@ public class MainActivity extends Activity {
         zp.setOnClickListener(v -> annotateView.setZoom(annotateView.getZoom() + 0.25f));
         editTopRow.addView(zp);
 
-        Button saveEditBtn = makeBtn(tr("↓ Сохранить", "↓ Save"), Color.parseColor("#22252C"), Color.WHITE);
-        saveEditBtn.setOnClickListener(v -> showSaveDialog());
-        editTopRow.addView(saveEditBtn);
+        canvasSaveEditBtn = makeBtn(tr("↗ Экспорт", "↗ Export"), Color.parseColor("#22252C"), Color.WHITE);
+        canvasSaveEditBtn.setOnClickListener(v -> showSaveDialog());
+        editTopRow.addView(canvasSaveEditBtn);
 
         editActScroll.addView(editTopRow);
         canvasEditTopPill.addView(editActScroll);
@@ -2429,10 +2426,6 @@ public class MainActivity extends Activity {
     private void showSaveDialog() {
         hideKeyboard();
         AppleSheet sheet = new AppleSheet(root, tr("Сохранение и экспорт", "Save & Export"));
-        sheet.addActionRow(tr("↓ Сохранить пометки", "↓ Save Notes"), Color.WHITE, () -> {
-            saveCurrentOverlay();
-            sheet.dismiss();
-        });
         sheet.addActionRow(tr("↗ Экспорт в PDF", "↗ Export to PDF"), Color.WHITE, () -> {
             sheet.dismiss();
             exportAsPdf();
