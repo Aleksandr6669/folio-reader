@@ -121,6 +121,8 @@ public class MainActivity extends Activity {
         voiceReader.setVoiceId(prefs.getString("tts_voice_id", VoiceReader.VOICE_ONLINE_GOOGLE));
         voiceReader.setVoiceLang(prefs.getString("tts_lang", "auto"));
         voiceReader.setSpeed(prefs.getFloat("tts_speed", 1.0f));
+        voiceReader.setPauseMode(prefs.getInt("tts_pause", 0));
+        voiceReader.setParagraphMode(prefs.getInt("tts_mode", 0) == 1);
         voiceReader.setListener(new VoiceReader.Listener() {
             @Override
             public void onStateChanged(boolean playing) {
@@ -139,12 +141,10 @@ public class MainActivity extends Activity {
             }
             @Override
             public void onPageFinished() {
-                if (bookPageView != null && bookPageView.hasNextPage()) {
-                    bookPageView.flipPage(1);
-                    bookPageView.postDelayed(() -> voiceReader.speak(bookPageView.getCurrentPageText()), 360);
-                } else if (bookPageView != null && currentChapters != null && currentChapterIdx + 1 < currentChapters.length()) {
-                    bookPageView.flipPage(1);
-                    bookPageView.postDelayed(() -> voiceReader.speak(bookPageView.getCurrentPageText()), 550);
+                if (bookPageView != null && currentChapters != null && currentChapterIdx + 1 < currentChapters.length()) {
+                    currentChapterIdx++;
+                    loadCurrentChapter(0);
+                    bookPageView.postDelayed(() -> voiceReader.speak(bookPageView.startChapterSpeechFromCurrentPage()), 380);
                 } else {
                     voiceReader.stop();
                     VoiceService.stopService(MainActivity.this);
@@ -152,7 +152,7 @@ public class MainActivity extends Activity {
             }
             @Override
             public void onHighlightRange(int start, int end) {
-                if (bookPageView != null) bookPageView.setHighlightRange(start, end);
+                if (bookPageView != null) bookPageView.applyChapterHighlight(start, end);
             }
         });
         VoiceService.setCallback(new VoiceService.ControlCallback() {
@@ -160,7 +160,7 @@ public class MainActivity extends Activity {
                 runOnUiThread(() -> {
                     if (bookPageView != null) {
                         bookPageView.flipPage(-1);
-                        bookPageView.postDelayed(() -> voiceReader.speak(bookPageView.getCurrentPageText()), 420);
+                        bookPageView.postDelayed(() -> voiceReader.speak(bookPageView.startChapterSpeechFromCurrentPage()), 420);
                     }
                 });
             }
@@ -170,7 +170,7 @@ public class MainActivity extends Activity {
                         voiceReader.stop();
                         VoiceService.stopService(MainActivity.this);
                     } else if (bookPageView != null) {
-                        voiceReader.speak(bookPageView.getCurrentPageText());
+                        voiceReader.speak(bookPageView.startChapterSpeechFromCurrentPage());
                     }
                 });
             }
@@ -178,7 +178,7 @@ public class MainActivity extends Activity {
                 runOnUiThread(() -> {
                     if (bookPageView != null && (bookPageView.hasNextPage() || (currentChapters != null && currentChapterIdx + 1 < currentChapters.length()))) {
                         bookPageView.flipPage(1);
-                        bookPageView.postDelayed(() -> voiceReader.speak(bookPageView.getCurrentPageText()), 450);
+                        bookPageView.postDelayed(() -> voiceReader.speak(bookPageView.startChapterSpeechFromCurrentPage()), 450);
                     }
                 });
             }
@@ -713,7 +713,7 @@ public class MainActivity extends Activity {
         bookVoiceBtn.setLayoutParams(vcLp);
         bookVoiceBtn.setOnClickListener(v -> {
             if (voiceReader.isPlaying()) voiceReader.stop();
-            else voiceReader.speak(bookPageView.getCurrentPageText());
+            else voiceReader.speak(bookPageView.startChapterSpeechFromCurrentPage());
         });
         bookTopRow.addView(bookVoiceBtn);
 
@@ -1071,6 +1071,22 @@ public class MainActivity extends Activity {
             voiceReader.setSpeed(speeds[idx]);
             prefs.edit().putFloat("tts_speed", speeds[idx]).apply();
         });
+
+        sheet.addSegmented(
+                new String[]{tr("По предложениям", "By Sentence"), tr("По абзацам", "By Paragraph")},
+                voiceReader.isParagraphMode() ? 1 : 0,
+                idx -> {
+                    voiceReader.setParagraphMode(idx == 1);
+                    prefs.edit().putInt("tts_mode", idx).apply();
+                });
+
+        sheet.addSegmented(
+                new String[]{tr("Слитно", "Seamless"), tr("Короткая", "Short"), tr("Обычная", "Normal")},
+                voiceReader.getPauseMode(),
+                idx -> {
+                    voiceReader.setPauseMode(idx);
+                    prefs.edit().putInt("tts_pause", idx).apply();
+                });
 
         sheet.addActionRow(tr("Язык чтения: ", "Reading Language: ") + langNameFor(prefs.getString("tts_lang", "auto")) + "  ›", Color.WHITE, () -> {
             sheet.dismiss();

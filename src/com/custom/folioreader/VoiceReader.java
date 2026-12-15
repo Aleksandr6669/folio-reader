@@ -137,6 +137,14 @@ public class VoiceReader {
     public String getVoiceId() { return selectedVoiceId; }
     public boolean isOnlineVoice() { return selectedVoiceId != null && selectedVoiceId.startsWith("online_"); }
     public void setVoiceLang(String l) { this.voiceLang = (l != null && !l.isEmpty()) ? l : "auto"; }
+    private int pauseMode = 0; // 0=Seamless (overlap), 1=Short (0ms gap), 2=Normal (260ms)
+    private boolean paragraphMode = false; // false=Sentence, true=Paragraph
+    private MediaPlayer nextMediaPlayer;
+
+    public void setPauseMode(int m) { this.pauseMode = m; }
+    public int getPauseMode() { return pauseMode; }
+    public void setParagraphMode(boolean p) { this.paragraphMode = p; }
+    public boolean isParagraphMode() { return paragraphMode; }
     public String getVoiceLang() { return voiceLang; }
     public void setSpeed(float s) { this.speed = s; }
     public float getSpeed() { return speed; }
@@ -198,6 +206,11 @@ public class VoiceReader {
                 try { mediaPlayer.setVolume(0f, 0f); } catch (Exception ignored) {}
                 try { if (mediaPlayer.isPlaying()) mediaPlayer.pause(); } catch (Exception ignored) {}
             }
+            if (nextMediaPlayer != null) {
+                try { nextMediaPlayer.setVolume(0f, 0f); } catch (Exception ignored) {}
+                try { nextMediaPlayer.release(); } catch (Exception ignored) {}
+                nextMediaPlayer = null;
+            }
         }
         mainHandler.post(() -> {
             if (listener != null) {
@@ -213,6 +226,11 @@ public class VoiceReader {
             try { mediaPlayer.reset(); } catch (Exception ignored) {}
             try { mediaPlayer.release(); } catch (Exception ignored) {}
             mediaPlayer = null;
+        }
+        if (nextMediaPlayer != null) {
+            try { nextMediaPlayer.setVolume(0f, 0f); } catch (Exception ignored) {}
+            try { nextMediaPlayer.release(); } catch (Exception ignored) {}
+            nextMediaPlayer = null;
         }
     }
 
@@ -279,14 +297,32 @@ public class VoiceReader {
         tts.speak(cleaned, TextToSpeech.QUEUE_FLUSH, null, "page_" + mySession);
     }
 
+    private MediaPlayer preparePlayer(File file) {
+        try {
+            MediaPlayer mp = new MediaPlayer();
+            mp.setAudioAttributes(new AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build());
+            mp.setDataSource(file.getAbsolutePath());
+            mp.prepare();
+            if (Math.abs(speed - 1.0f) > 0.05f) {
+                try { mp.setPlaybackParams(mp.getPlaybackParams().setSpeed(speed)); } catch (Exception ignored) {}
+            }
+            mp.setVolume(0.82f, 0.82f);
+            return mp;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
     private void speakOnline(String rawText, String lang, int mySession) {
-        List<int[]> spans = splitChunkSpans(rawText, 195);
+        List<int[]> spans = splitChunkSpans(rawText, 195, paragraphMode);
         new Thread(() -> {
             java.util.concurrent.ExecutorService prefetchPool = java.util.concurrent.Executors.newFixedThreadPool(2);
             List<java.util.concurrent.Future<File>> futures = new ArrayList<>();
             List<int[]> activeSpans = new ArrayList<>();
             try {
-                // Filter non-empty chunks first
                 List<String> texts = new ArrayList<>();
                 for (int[] sp : spans) {
                     String chunk = cleanForSpeech(rawText.substring(sp[0], sp[1]));
@@ -304,7 +340,7 @@ public class VoiceReader {
                     return;
                 }
 
-                // Prefetch first 3 sentences immediately in parallel
+                // Prefetch first 3 chunks immediately in parallel
                 int prefetched = 0;
                 while (prefetched < Math.min(3, texts.size())) {
                     final String cText = texts.get(prefetched);
@@ -312,9 +348,15 @@ public class VoiceReader {
                     prefetched++;
                 }
 
+                MediaPlayer prepped = null;
+                File preppedFile = null;
+
                 for (int i = 0; i < activeSpans.size(); i++) {
-                    if (mySession != sessionId || !playing) return;
-                    // Keep 3 sentences ahead prefetched at all times!
+                    if (mySession != sessionId || !playing) {
+                        if (prepped != null) try { prepped.release(); } catch (Exception ignored) {}
+                        if (preppedFile != null) preppedFile.delete();
+                        return;
+                    }
                     while (prefetched < Math.min(i + 4, texts.size())) {
                         final String cText = texts.get(prefetched);
                         futures.add(prefetchPool.submit(() -> downloadOnlineTts(cText, lang)));
@@ -322,26 +364,99 @@ public class VoiceReader {
                     }
                     final int sIdx = activeSpans.get(i)[0];
                     final int eIdx = activeSpans.get(i)[1];
-                    File mp3 = futures.get(i).get();
-                    if (mySession != sessionId || !playing) {
-                        if (mp3 != null) mp3.delete();
-                        return;
-                    }
-                    if (mp3 == null) {
-                        synchronized (mediaLock) {
-                            if (mySession == sessionId && playing) {
-                                speakDevice(cleanForSpeech(rawText.substring(sIdx)), lang, mySession);
-                            }
+
+                    MediaPlayer curPlayer = prepped;
+                    File curFile = preppedFile;
+                    prepped = null;
+                    preppedFile = null;
+
+                    if (curPlayer == null) {
+                        curFile = futures.get(i).get();
+                        if (mySession != sessionId || !playing) {
+                            if (curFile != null) curFile.delete();
+                            return;
                         }
-                        return;
+                        if (curFile == null) {
+                            synchronized (mediaLock) {
+                                if (mySession == sessionId && playing) {
+                                    speakDevice(cleanForSpeech(rawText.substring(sIdx)), lang, mySession);
+                                }
+                            }
+                            return;
+                        }
+                        curPlayer = preparePlayer(curFile);
+                    }
+                    if (curPlayer == null) {
+                        if (curFile != null) curFile.delete();
+                        continue;
+                    }
+
+                    // Start current player immediately!
+                    final Object doneLock = new Object();
+                    final boolean[] done = {false};
+                    curPlayer.setOnCompletionListener(mp -> {
+                        synchronized (doneLock) { done[0] = true; doneLock.notifyAll(); }
+                    });
+                    curPlayer.setOnErrorListener((mp, w, ex) -> {
+                        synchronized (doneLock) { done[0] = true; doneLock.notifyAll(); }
+                        return true;
+                    });
+                    synchronized (mediaLock) {
+                        if (mySession != sessionId || !playing) {
+                            try { curPlayer.release(); } catch (Exception ignored) {}
+                            if (curFile != null) curFile.delete();
+                            return;
+                        }
+                        if (mediaPlayer != null) {
+                            try { mediaPlayer.release(); } catch (Exception ignored) {}
+                        }
+                        mediaPlayer = curPlayer;
+                        curPlayer.start();
                     }
                     mainHandler.post(() -> {
                         if (mySession == sessionId && playing && listener != null) {
                             listener.onHighlightRange(sIdx, eIdx);
                         }
                     });
-                    playFileSync(mp3, mySession);
-                    mp3.delete();
+
+                    // While curPlayer is playing, pre-prepare NEXT player in background (ping-pong!)
+                    if (i + 1 < activeSpans.size()) {
+                        try {
+                            File nf = futures.get(i + 1).get();
+                            if (nf != null && mySession == sessionId && playing) {
+                                MediaPlayer nmp = preparePlayer(nf);
+                                if (nmp != null) {
+                                    prepped = nmp;
+                                    preppedFile = nf;
+                                    synchronized (mediaLock) { nextMediaPlayer = nmp; }
+                                } else {
+                                    nf.delete();
+                                }
+                            }
+                        } catch (Exception ignored) {}
+                    }
+
+                    // Wait for curPlayer to finish (or overlap by 140ms in Seamless mode to cut trailing silence!)
+                    int dur = 0;
+                    try { dur = curPlayer.getDuration(); } catch (Exception ignored) {}
+                    int overlapMs = (pauseMode == 0 && prepped != null && dur > 450) ? 140 : 0;
+                    synchronized (doneLock) {
+                        while (!done[0] && mySession == sessionId && playing) {
+                            if (overlapMs > 0) {
+                                try {
+                                    int pos = curPlayer.getCurrentPosition();
+                                    if (dur - pos <= overlapMs) break;
+                                } catch (Exception ignored) {}
+                            }
+                            try { doneLock.wait(30); } catch (InterruptedException ignored) { break; }
+                        }
+                    }
+                    if (curFile != null) curFile.delete();
+
+                    // Optional normal pause (260ms) when pauseMode == 2
+                    if (pauseMode == 2 && i + 1 < activeSpans.size() && mySession == sessionId && playing) {
+                        try { Thread.sleep(260); } catch (InterruptedException ignored) {}
+                    }
                 }
                 if (mySession == sessionId && playing) {
                     mainHandler.post(() -> {
@@ -374,8 +489,8 @@ public class VoiceReader {
         return hasWord ? c : "";
     }
 
-    /** Splits text strictly by full sentences; only splits at comma/semicolon/dash if a sentence exceeds maxLen. */
-    private static List<int[]> splitChunkSpans(String text, int maxLen) {
+    /** Splits text by full sentences or full paragraphs (never splitting mid-sentence unless > maxLen). */
+    private static List<int[]> splitChunkSpans(String text, int maxLen, boolean byParagraph) {
         List<int[]> res = new ArrayList<>();
         int n = text.length();
         int i = 0;
@@ -400,8 +515,30 @@ public class VoiceReader {
                 }
             }
 
-            // Strictly one sentence per chunk (for sentence-by-sentence highlight and reading)
             if (sentEnd - i <= maxLen) {
+                if (byParagraph) {
+                    // Pack consecutive full sentences within the same paragraph up to maxLen
+                    while (sentEnd < n && text.charAt(sentEnd - 1) != '\n') {
+                        int peek = sentEnd;
+                        while (peek < n && Character.isWhitespace(text.charAt(peek)) && text.charAt(peek) != '\n') peek++;
+                        if (peek >= n || text.charAt(peek) == '\n') break;
+                        int nextEnd = peek;
+                        while (nextEnd < n) {
+                            char c = text.charAt(nextEnd);
+                            nextEnd++;
+                            if (c == '.' || c == '!' || c == '?' || c == '…' || c == '\n') {
+                                while (nextEnd < n) {
+                                    char nx = text.charAt(nextEnd);
+                                    if (nx == '.' || nx == '!' || nx == '?' || nx == '»' || nx == '"' || nx == ')' || nx == '”') nextEnd++;
+                                    else break;
+                                }
+                                break;
+                            }
+                        }
+                        if (nextEnd - i <= maxLen) sentEnd = nextEnd;
+                        else break;
+                    }
+                }
                 res.add(new int[]{i, sentEnd});
                 i = sentEnd;
             } else {

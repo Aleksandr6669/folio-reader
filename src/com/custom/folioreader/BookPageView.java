@@ -220,6 +220,47 @@ public class BookPageView extends View {
         if (w > 0 && h > 0 && fullText.length() > 0) post(this::paginate);
     }
 
+    private final List<Integer> pageStartOffsets = new ArrayList<>();
+    private final List<Integer> pageEndOffsets = new ArrayList<>();
+    private int speakBaseOffset = 0;
+
+    public String startChapterSpeechFromCurrentPage() {
+        if (fullText == null || fullText.length() == 0) return "";
+        if (currentPage >= 0 && currentPage < pageStartOffsets.size()) {
+            speakBaseOffset = pageStartOffsets.get(currentPage);
+        } else {
+            speakBaseOffset = 0;
+        }
+        return fullText.subSequence(Math.min(speakBaseOffset, fullText.length()), fullText.length()).toString();
+    }
+
+    public void applyChapterHighlight(int relStart, int relEnd) {
+        if (relStart < 0 || relEnd <= relStart || pageStartOffsets.isEmpty()) {
+            setHighlightRange(-1, -1);
+            return;
+        }
+        int absStart = speakBaseOffset + relStart;
+        int absEnd = speakBaseOffset + relEnd;
+        int targetPg = currentPage;
+        for (int p = 0; p < pageStartOffsets.size(); p++) {
+            if (absStart >= pageStartOffsets.get(p) && absStart < pageEndOffsets.get(p)) {
+                targetPg = p;
+                break;
+            }
+        }
+        if (targetPg > currentPage && targetPg < pages.size()) {
+            flipPage(1);
+        }
+        if (targetPg >= 0 && targetPg < pageStartOffsets.size()) {
+            int pgS = pageStartOffsets.get(targetPg);
+            int pgE = pageEndOffsets.get(targetPg);
+            hiPageIdx = targetPg;
+            hiStart = Math.max(0, absStart - pgS);
+            hiEnd = Math.max(hiStart, Math.min(pgE - pgS, absEnd - pgS));
+            postInvalidateOnAnimation();
+        }
+    }
+
     private void paginate() {
         int availW = getWidth() - padH * 2;
         int availH = getHeight() - padTop - padBot;
@@ -227,6 +268,8 @@ public class BookPageView extends View {
 
         pages.clear();
         pageLayouts.clear();
+        pageStartOffsets.clear();
+        pageEndOffsets.clear();
         StaticLayout layout = StaticLayout.Builder
                 .obtain(fullText, 0, fullText.length(), textPaint, availW)
                 .setLineSpacing(0f, 1.48f)
@@ -246,6 +289,8 @@ public class BookPageView extends View {
             int eOff = layout.getLineEnd(endLine - 1);
             CharSequence sub = fullText.subSequence(sOff, eOff);
             pages.add(sub);
+            pageStartOffsets.add(sOff);
+            pageEndOffsets.add(eOff);
             pageLayouts.add(StaticLayout.Builder
                     .obtain(sub, 0, sub.length(), textPaint, availW)
                     .setLineSpacing(0f, 1.48f)
