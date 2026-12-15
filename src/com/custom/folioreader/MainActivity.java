@@ -81,7 +81,9 @@ public class MainActivity extends Activity {
     private AnnotateView annotateView;
     private LinearLayout canvasTopPill, canvasEditTopPill, canvasReadBotPill, elementBar;
     private HorizontalScrollView canvasBotDock;
-    private TextView canvasTitleTxt, canvasEditTitleTxt, pdfPageLbl;
+    private TextView canvasTitleTxt, canvasEditTitleTxt, pdfPageLbl, canvasLoadingTxt;
+    private LinearLayout canvasLoadingOverlay;
+    private android.widget.ProgressBar canvasLoadingBar;
     private android.widget.EditText inlineEdit;
     private Button elemFontBtn;
     private boolean updatingInlineEdit = false;
@@ -1444,7 +1446,62 @@ public class MainActivity extends Activity {
         canvasView.addView(canvasBotDock, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
 
+        // Full-screen touch-blocking loading overlay (prevents swiping while PDF/Images load into RAM)
+        canvasLoadingOverlay = new LinearLayout(this);
+        canvasLoadingOverlay.setOrientation(LinearLayout.VERTICAL);
+        canvasLoadingOverlay.setGravity(Gravity.CENTER);
+        canvasLoadingOverlay.setBackgroundColor(Color.argb(215, 14, 16, 22));
+        canvasLoadingOverlay.setClickable(true);
+        canvasLoadingOverlay.setFocusable(true);
+        canvasLoadingOverlay.setElevation(dp(18));
+
+        LinearLayout loadCard = new LinearLayout(this);
+        loadCard.setOrientation(LinearLayout.VERTICAL);
+        loadCard.setGravity(Gravity.CENTER_HORIZONTAL);
+        loadCard.setBackground(pillBg(Color.parseColor("#1C1E26"), 18, Color.argb(35, 255, 255, 255)));
+        loadCard.setPadding(dp(28), dp(22), dp(28), dp(22));
+
+        canvasLoadingTxt = new TextView(this);
+        canvasLoadingTxt.setText(tr("Загрузка…", "Loading…"));
+        canvasLoadingTxt.setTextColor(Color.WHITE);
+        canvasLoadingTxt.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
+        canvasLoadingTxt.setTypeface(Typeface.DEFAULT_BOLD);
+        canvasLoadingTxt.setGravity(Gravity.CENTER);
+        loadCard.addView(canvasLoadingTxt);
+
+        canvasLoadingBar = new android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        canvasLoadingBar.setIndeterminate(false);
+        canvasLoadingBar.setMax(100);
+        canvasLoadingBar.setProgress(0);
+        canvasLoadingBar.setProgressTintList(android.content.res.ColorStateList.valueOf(Color.WHITE));
+        canvasLoadingBar.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.argb(60, 255, 255, 255)));
+        LinearLayout.LayoutParams pbLp = new LinearLayout.LayoutParams(dp(220), dp(8));
+        pbLp.topMargin = dp(14);
+        loadCard.addView(canvasLoadingBar, pbLp);
+
+        canvasLoadingOverlay.addView(loadCard, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        canvasLoadingOverlay.setVisibility(View.GONE);
+        canvasView.addView(canvasLoadingOverlay, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
         selectTool(AnnotateView.TOOL_PEN);
+    }
+
+    private void showCanvasLoading(int cur, int total) {
+        runOnUiThread(() -> {
+            if (canvasLoadingOverlay == null) return;
+            canvasLoadingOverlay.setVisibility(View.VISIBLE);
+            canvasLoadingTxt.setText(tr("Загрузка… ", "Loading… ") + cur + " / " + Math.max(1, total));
+            canvasLoadingBar.setMax(Math.max(1, total));
+            canvasLoadingBar.setProgress(cur);
+        });
+    }
+
+    private void hideCanvasLoading() {
+        runOnUiThread(() -> {
+            if (canvasLoadingOverlay != null) canvasLoadingOverlay.setVisibility(View.GONE);
+        });
     }
 
     private void setCanvasEditMode(boolean edit) {
@@ -1718,17 +1775,41 @@ public class MainActivity extends Activity {
             return;
         }
 
+        showCanvasLoading(0, Math.min(imageDocs.size(), 15));
         pdfExec.execute(() -> {
             if (seq != imgRenderSeq) return;
-            Bitmap bmp = buildImagePage(targetIdx);
-            if (bmp == null || seq != imgRenderSeq) return;
-            putImageCache(targetIdx, bmp, targetIdx);
+            int total = imageDocs.size();
+            int batchTarget = Math.min(total, 15);
+            Bitmap curBmp = buildImagePage(targetIdx);
+            if (curBmp == null || seq != imgRenderSeq) { hideCanvasLoading(); return; }
+            putImageCache(targetIdx, curBmp, targetIdx);
             File ovFile = new File(overlayDir(), docId + "_img.png");
             Bitmap ov = ovFile.exists() ? BitmapFactory.decodeFile(ovFile.getAbsolutePath()) : null;
             runOnUiThread(() -> {
                 if (seq != imgRenderSeq) return;
-                annotateView.setPageBitmaps(bmp, ov);
+                annotateView.setPageBitmaps(curBmp, ov);
             });
+            int loaded = 1;
+            showCanvasLoading(loaded, batchTarget);
+            for (int dist = 1; dist < total && loaded < batchTarget; dist++) {
+                if (seq != imgRenderSeq) return;
+                int[] candidates = {targetIdx + dist, targetIdx - dist};
+                for (int idx : candidates) {
+                    if (seq != imgRenderSeq || loaded >= batchTarget) break;
+                    if (idx < 0 || idx >= total) continue;
+                    synchronized (imgPreviewCache) {
+                        if (imgPreviewCache.containsKey(idx)) continue;
+                        if (imgCacheBytes >= CACHE_RAM_BUDGET_BYTES) break;
+                    }
+                    Bitmap b = buildImagePage(idx);
+                    if (b != null && seq == imgRenderSeq) {
+                        putImageCache(idx, b, targetIdx);
+                        loaded++;
+                        showCanvasLoading(loaded, batchTarget);
+                    }
+                }
+            }
+            hideCanvasLoading();
             prefetchImageNeighbors(targetIdx, seq);
         });
     }
@@ -1850,22 +1931,50 @@ public class MainActivity extends Activity {
             return;
         }
 
-        // 2. Otherwise render fast 720px page in background, show, and stream whole book into RAM
+        // 2. Show touch-blocking loading overlay while initial PDF batch loads into RAM
+        int totalPages = pdfRenderer.getPageCount();
+        int batchTarget = Math.min(totalPages, 20);
+        showCanvasLoading(0, batchTarget);
         pdfExec.execute(() -> {
             if (seq != pdfRenderSeq) return;
-            Bitmap bmp;
+            Bitmap curBmp;
             synchronized (pdfLock) {
-                if (pdfRenderer == null || seq != pdfRenderSeq) return;
-                bmp = renderPdfPageLocked(targetIdx, 1150);
+                if (pdfRenderer == null || seq != pdfRenderSeq) { hideCanvasLoading(); return; }
+                curBmp = renderPdfPageLocked(targetIdx, 1150);
             }
-            if (bmp == null || seq != pdfRenderSeq) return;
-            putPdfCache(targetIdx, bmp, targetIdx);
+            if (curBmp == null || seq != pdfRenderSeq) { hideCanvasLoading(); return; }
+            putPdfCache(targetIdx, curBmp, targetIdx);
             File ovFile = new File(overlayDir(), docId + "_p" + targetIdx + ".png");
             Bitmap ov = ovFile.exists() ? BitmapFactory.decodeFile(ovFile.getAbsolutePath()) : null;
             runOnUiThread(() -> {
                 if (seq != pdfRenderSeq) return;
-                annotateView.setPageBitmaps(bmp, ov);
+                annotateView.setPageBitmaps(curBmp, ov);
             });
+            int loaded = 1;
+            showCanvasLoading(loaded, batchTarget);
+            for (int dist = 1; dist < totalPages && loaded < batchTarget; dist++) {
+                if (seq != pdfRenderSeq) return;
+                int[] candidates = {targetIdx + dist, targetIdx - dist};
+                for (int idx : candidates) {
+                    if (seq != pdfRenderSeq || loaded >= batchTarget) break;
+                    if (idx < 0 || idx >= totalPages) continue;
+                    synchronized (pdfCacheLock) {
+                        if (pdfPreviewCache.containsKey(idx)) continue;
+                        if (pdfCacheBytes >= CACHE_RAM_BUDGET_BYTES) break;
+                    }
+                    Bitmap b = null;
+                    synchronized (pdfLock) {
+                        if (pdfRenderer == null || idx < 0 || idx >= pdfRenderer.getPageCount()) continue;
+                        try { b = renderPdfPageLocked(idx, 1150); } catch (Exception ignored) {}
+                    }
+                    if (b != null && seq == pdfRenderSeq) {
+                        putPdfCache(idx, b, targetIdx);
+                        loaded++;
+                        showCanvasLoading(loaded, batchTarget);
+                    }
+                }
+            }
+            hideCanvasLoading();
             prefetchPdfNeighbors(targetIdx, seq);
         });
     }
