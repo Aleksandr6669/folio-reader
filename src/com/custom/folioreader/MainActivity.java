@@ -450,6 +450,8 @@ public class MainActivity extends Activity {
                         "text/plain",
                         "application/x-fictionbook+xml",
                         "application/octet-stream",
+                        "application/zip",
+                        "application/x-cbz",
                         "image/*"
                 });
                 i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
@@ -1008,7 +1010,28 @@ public class MainActivity extends Activity {
     }
 
     private void applyBarBlur(View bar, View sourceView, boolean isTop) {
-        if (bar != null) bar.setBackgroundColor(appBeige ? Color.parseColor("#EFE5D4") : Color.parseColor("#14161C"));
+        if (bar != null) {
+            bar.setBackgroundColor(appBeige ? Color.parseColor("#EFE5D4") : Color.parseColor("#14161C"));
+            themeBarChildren(bar);
+        }
+    }
+
+    private void themeBarChildren(View v) {
+        if (v instanceof Button) {
+            Button b = (Button) v;
+            int bg = appBeige ? Color.parseColor("#D8C6AC") : Color.parseColor("#22252C");
+            int txt = appBeige ? Color.parseColor("#2B2318") : Color.WHITE;
+            int stroke = appBeige ? Color.argb(40, 43, 35, 24) : Color.argb(38, 255, 255, 255);
+            b.setBackground(pillBg(bg, 12, stroke));
+            b.setTextColor(txt);
+        } else if (v instanceof TextView) {
+            ((TextView) v).setTextColor(appBeige ? Color.parseColor("#3D2F22") : Color.WHITE);
+        } else if (v instanceof ViewGroup) {
+            ViewGroup vg = (ViewGroup) v;
+            for (int i = 0; i < vg.getChildCount(); i++) {
+                themeBarChildren(vg.getChildAt(i));
+            }
+        }
     }
 
     private JSONArray getBookmarks() {
@@ -1931,7 +1954,7 @@ public class MainActivity extends Activity {
         if (name == null) return false;
         String l = name.toLowerCase();
         return l.endsWith(".epub") || l.endsWith(".fb2") || l.endsWith(".fb2.zip") || l.endsWith(".txt")
-                || l.endsWith(".pdf")
+                || l.endsWith(".pdf") || l.endsWith(".zip") || l.endsWith(".cbz")
                 || l.endsWith(".jpg") || l.endsWith(".jpeg") || l.endsWith(".png") || l.endsWith(".webp") || l.endsWith(".bmp");
     }
 
@@ -2593,6 +2616,11 @@ public class MainActivity extends Activity {
                     return;
                 }
                 String safeName = name.replaceAll("[^a-zA-Z0-9а-яА-ЯёЁ._ -]", "_");
+                String low = safeName.toLowerCase();
+                if ((low.endsWith(".zip") || low.endsWith(".cbz")) && !low.endsWith(".fb2.zip")) {
+                    importZipArchive(uri, safeName);
+                    return;
+                }
                 String docId = md5Short(uri.toString() + ":" + safeName);
                 File dest = new File(libDir(), docId + "__" + safeName);
                 try (InputStream is = getContentResolver().openInputStream(uri);
@@ -2618,6 +2646,109 @@ public class MainActivity extends Activity {
                 runOnUiThread(() -> Toast.makeText(this, "Ошибка открытия: " + e.getMessage(), Toast.LENGTH_LONG).show());
             }
         }).start();
+    }
+
+    private void importZipArchive(Uri uri, String archiveName) throws Exception {
+        File tmpZip = new File(getCacheDir(), "import_" + System.currentTimeMillis() + ".zip");
+        try (InputStream is = getContentResolver().openInputStream(uri);
+             FileOutputStream fos = new FileOutputStream(tmpZip)) {
+            byte[] buf = new byte[16384];
+            int n;
+            while ((n = is.read(buf)) > 0) fos.write(buf, 0, n);
+        }
+
+        List<String> extractedBooks = new ArrayList<>();
+        List<String> extractedTitles = new ArrayList<>();
+        List<java.util.zip.ZipEntry> imageEntries = new ArrayList<>();
+
+        try (java.util.zip.ZipFile zf = new java.util.zip.ZipFile(tmpZip)) {
+            java.util.Enumeration<? extends java.util.zip.ZipEntry> en = zf.entries();
+            while (en.hasMoreElements()) {
+                java.util.zip.ZipEntry ze = en.nextElement();
+                if (ze.isDirectory()) continue;
+                String enName = ze.getName();
+                if (enName.startsWith("__MACOSX/") || enName.contains("/._")) continue;
+                String base = enName.contains("/") ? enName.substring(enName.lastIndexOf('/') + 1) : enName;
+                String low = base.toLowerCase();
+                if (low.endsWith(".epub") || low.endsWith(".fb2") || low.endsWith(".txt") || low.endsWith(".pdf")) {
+                    String safe = base.replaceAll("[^a-zA-Z0-9а-яА-ЯёЁ._ -]", "_");
+                    String docId = md5Short(archiveName + ":" + enName + ":" + ze.getSize());
+                    File dest = new File(libDir(), docId + "__" + safe);
+                    try (InputStream zis = zf.getInputStream(ze);
+                         FileOutputStream fos = new FileOutputStream(dest)) {
+                        byte[] buf = new byte[16384];
+                        int n;
+                        while ((n = zis.read(buf)) > 0) fos.write(buf, 0, n);
+                    }
+                    if ("book".equals(fileKind(safe))) {
+                        String metaTitle = BookParser.extractTitle(dest, safe);
+                        if (metaTitle != null && !metaTitle.isEmpty()) {
+                            prefs.edit().putString("title_" + docId, metaTitle).apply();
+                        }
+                    }
+                    extractedBooks.add(dest.getName());
+                    extractedTitles.add(prefs.getString("title_" + docId, safe));
+                } else if (low.endsWith(".jpg") || low.endsWith(".jpeg") || low.endsWith(".png") || low.endsWith(".webp")) {
+                    imageEntries.add(ze);
+                }
+            }
+
+            if (!extractedBooks.isEmpty()) {
+                runOnUiThread(() -> {
+                    refreshLibrary();
+                    if (extractedBooks.size() == 1) {
+                        showBookAddedModal(extractedBooks.get(0), extractedTitles.get(0));
+                    } else {
+                        Toast.makeText(this, tr("Добавлено из архива: ", "Added from archive: ") + extractedBooks.size(), Toast.LENGTH_LONG).show();
+                    }
+                });
+            } else if (!imageEntries.isEmpty()) {
+                imageEntries.sort((a, b) -> a.getName().compareToIgnoreCase(b.getName()));
+                String bookTitle = archiveName.replaceFirst("\\.[^.]+$", "");
+                String safePdf = bookTitle.replaceAll("[^a-zA-Z0-9а-яА-ЯёЁ._ -]", "_") + ".pdf";
+                String docId = md5Short(uri.toString() + ":" + System.currentTimeMillis());
+                File destPdf = new File(libDir(), docId + "__" + safePdf);
+                android.graphics.pdf.PdfDocument pdf = new android.graphics.pdf.PdfDocument();
+                int pageNum = 1;
+                for (java.util.zip.ZipEntry ze : imageEntries) {
+                    Bitmap bmp = null;
+                    try (InputStream zis = zf.getInputStream(ze)) {
+                        bmp = BitmapFactory.decodeStream(zis);
+                    } catch (Exception ignored) {}
+                    if (bmp == null) continue;
+                    int maxDim = 1600;
+                    int w = bmp.getWidth(), h = bmp.getHeight();
+                    if (w > maxDim || h > maxDim) {
+                        float sc = maxDim / (float) Math.max(w, h);
+                        Bitmap scaled = Bitmap.createScaledBitmap(bmp, Math.max(1, Math.round(w * sc)), Math.max(1, Math.round(h * sc)), true);
+                        bmp.recycle();
+                        bmp = scaled;
+                    }
+                    android.graphics.pdf.PdfDocument.PageInfo pi =
+                            new android.graphics.pdf.PdfDocument.PageInfo.Builder(bmp.getWidth(), bmp.getHeight(), pageNum++).create();
+                    android.graphics.pdf.PdfDocument.Page page = pdf.startPage(pi);
+                    page.getCanvas().drawBitmap(bmp, 0, 0, null);
+                    pdf.finishPage(page);
+                    bmp.recycle();
+                }
+                try (FileOutputStream fos = new FileOutputStream(destPdf)) {
+                    pdf.writeTo(fos);
+                }
+                pdf.close();
+                prefs.edit().putString("title_" + docId, bookTitle).apply();
+                final String addedFn = destPdf.getName();
+                runOnUiThread(() -> {
+                    refreshLibrary();
+                    showBookAddedModal(addedFn, bookTitle);
+                });
+            } else {
+                runOnUiThread(() -> Toast.makeText(this,
+                        tr("В архиве не найдено книг, PDF или картинок", "No books, PDF or images found in archive"),
+                        Toast.LENGTH_LONG).show());
+            }
+        } finally {
+            tmpZip.delete();
+        }
     }
 
     private void showBookAddedModal(String fileName, String title) {

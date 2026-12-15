@@ -186,9 +186,6 @@ public class VoiceService extends Service {
 
         Notification.MediaStyle style = new Notification.MediaStyle()
                 .setShowActionsInCompactView(0, 1, 2);
-        if (mediaSession != null) {
-            style.setMediaSession(mediaSession.getSessionToken());
-        }
 
         b.setSmallIcon(android.R.drawable.ic_lock_silent_mode_off)
                 .setContentTitle(curTitle)
