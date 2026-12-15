@@ -730,9 +730,10 @@ public class MainActivity extends Activity {
             public void onToggleHud() {
                 boolean show = bookTopBar.getVisibility() != View.VISIBLE;
                 bookTopBar.setVisibility(show ? View.VISIBLE : View.GONE);
-                bookBotBar.setVisibility(View.GONE);
+                bookBotBar.setVisibility(show ? View.VISIBLE : View.GONE);
                 if (show) {
                     applyBarBlur(bookTopBar, bookPageView, true);
+                    applyBarBlur(bookBotBar, bookPageView, false);
                 }
             }
             @Override
@@ -1844,12 +1845,15 @@ public class MainActivity extends Activity {
         canvasBotDock.setVisibility(edit ? View.VISIBLE : View.GONE);
         boolean showTop = !edit && canvasHudVisible;
         canvasTopPill.setVisibility(showTop ? View.VISIBLE : View.GONE);
-        canvasReadBotPill.setVisibility(View.GONE);
+        canvasReadBotPill.setVisibility(showTop ? View.VISIBLE : View.GONE);
         if (edit) {
             applyBarBlur(canvasEditTopPill, annotateView, true);
             applyBarBlur(canvasBotDock, annotateView, false);
         }
-        if (showTop) applyBarBlur(canvasTopPill, annotateView, true);
+        if (showTop) {
+            applyBarBlur(canvasTopPill, annotateView, true);
+            applyBarBlur(canvasReadBotPill, annotateView, false);
+        }
     }
 
     private void selectTool(int tId) {
