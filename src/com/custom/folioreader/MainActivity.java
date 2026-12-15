@@ -1634,33 +1634,17 @@ public class MainActivity extends Activity {
     private final Map<Integer, Bitmap> imgPreviewCache = new HashMap<>();
     private volatile int imgRenderSeq = 0;
 
-    private Bitmap buildImagePreview(int idx) {
+    private Bitmap buildImagePage(int idx) {
         if (idx < 0 || idx >= imageDocs.size()) return null;
         DocItem di = imageDocs.get(idx);
         File f = new File(libDir(), di.fileName);
         if (!f.exists()) return null;
-        Bitmap bg = decodeSampledBitmap(f, 360, Bitmap.Config.RGB_565);
-        if (bg == null) return null;
-        int sep = di.fileName.indexOf("__");
-        String docId = sep >= 0 ? di.fileName.substring(0, sep) : md5Short(di.fileName);
-        File ovFile = new File(overlayDir(), docId + "_img.png");
-        if (ovFile.exists()) {
-            Bitmap out = bg.copy(Bitmap.Config.ARGB_8888, true);
-            bg.recycle();
-            Bitmap ov = BitmapFactory.decodeFile(ovFile.getAbsolutePath());
-            if (ov != null) {
-                new Canvas(out).drawBitmap(ov, null, new Rect(0, 0, out.getWidth(), out.getHeight()), new Paint(Paint.FILTER_BITMAP_FLAG));
-                ov.recycle();
-            }
-            return out;
-        }
-        return bg;
+        return decodeSampledBitmap(f, 1150, Bitmap.Config.ARGB_8888);
     }
 
     private void prefetchImageNeighbors(int centerIdx, int seq) {
         pdfExec.execute(() -> {
-            // Sliding window: 10 ahead + 5 behind (15 pages total at tiny 360px)
-            int[] offsets = {1, 2, 3, -1, 4, 5, -2, 6, 7, 8, -3, 9, 10, -4, -5};
+            int[] offsets = {1, -1, 2, -2};
             for (int off : offsets) {
                 if (seq != imgRenderSeq) return;
                 int idx = centerIdx + off;
@@ -1668,11 +1652,10 @@ public class MainActivity extends Activity {
                 synchronized (imgPreviewCache) {
                     if (imgPreviewCache.containsKey(idx)) continue;
                 }
-                Bitmap bmp = buildImagePreview(idx);
+                Bitmap bmp = buildImagePage(idx);
                 if (bmp != null) {
                     synchronized (imgPreviewCache) {
                         if (seq == imgRenderSeq) imgPreviewCache.put(idx, bmp);
-                        else bmp.recycle();
                     }
                 }
             }
@@ -1680,10 +1663,7 @@ public class MainActivity extends Activity {
                 java.util.Iterator<Map.Entry<Integer, Bitmap>> it = imgPreviewCache.entrySet().iterator();
                 while (it.hasNext()) {
                     Map.Entry<Integer, Bitmap> e = it.next();
-                    if (e.getKey() < centerIdx - 6 || e.getKey() > centerIdx + 12) {
-                        if (e.getValue() != null && !e.getValue().isRecycled()) e.getValue().recycle();
-                        it.remove();
-                    }
+                    if (Math.abs(e.getKey() - centerIdx) > 2) it.remove();
                 }
             }
         });
@@ -1704,44 +1684,37 @@ public class MainActivity extends Activity {
         canvasTitleTxt.setText(item.name);
         pdfPageLbl.setText((targetIdx + 1) + " / " + imageDocs.size());
 
-        // 1. Instantly show cached 360px preview (0ms UI block!)
-        Bitmap fastPreview = null;
+        Bitmap cached;
         synchronized (imgPreviewCache) {
-            Bitmap c = imgPreviewCache.get(targetIdx);
-            if (c != null && !c.isRecycled()) {
-                fastPreview = c.copy(c.getConfig() != null ? c.getConfig() : Bitmap.Config.RGB_565, false);
-            }
+            cached = imgPreviewCache.get(targetIdx);
         }
-        if (fastPreview != null) {
-            annotateView.setPageBitmaps(fastPreview, null);
+        if (cached != null && !cached.isRecycled()) {
+            File ovFile = new File(overlayDir(), docId + "_img.png");
+            Bitmap ov = ovFile.exists() ? BitmapFactory.decodeFile(ovFile.getAbsolutePath()) : null;
+            annotateView.setPageBitmaps(cached, ov);
+            prefetchImageNeighbors(targetIdx, seq);
+            return;
         }
 
-        // 2. Debounce hi-res decode by 180ms so rapid flipping never wastes CPU on skipped photos
-        annotateView.postDelayed(() -> {
+        pdfExec.execute(() -> {
             if (seq != imgRenderSeq) return;
-            pdfExec.execute(() -> {
+            Bitmap bmp = buildImagePage(targetIdx);
+            if (bmp == null || seq != imgRenderSeq) return;
+            synchronized (imgPreviewCache) {
+                imgPreviewCache.put(targetIdx, bmp);
+            }
+            File ovFile = new File(overlayDir(), docId + "_img.png");
+            Bitmap ov = ovFile.exists() ? BitmapFactory.decodeFile(ovFile.getAbsolutePath()) : null;
+            runOnUiThread(() -> {
                 if (seq != imgRenderSeq) return;
-                Bitmap hiRes = decodeSampledBitmap(f, 1800, Bitmap.Config.ARGB_8888);
-                if (hiRes == null || seq != imgRenderSeq) {
-                    if (hiRes != null) hiRes.recycle();
-                    return;
-                }
-                File ovFile = new File(overlayDir(), docId + "_img.png");
-                Bitmap ov = ovFile.exists() ? BitmapFactory.decodeFile(ovFile.getAbsolutePath()) : null;
-                runOnUiThread(() -> {
-                    if (seq != imgRenderSeq) {
-                        hiRes.recycle();
-                        if (ov != null) ov.recycle();
-                        return;
-                    }
-                    annotateView.setPageBitmaps(hiRes, ov);
-                });
-                prefetchImageNeighbors(targetIdx, seq);
+                annotateView.setPageBitmaps(bmp, ov);
             });
-        }, fastPreview != null ? 180 : 0);
+            prefetchImageNeighbors(targetIdx, seq);
+        });
     }
 
-    private final Object pdfLock = new Object();
+    private final Object pdfLock = new Object();       // ONLY for PdfRenderer (background thread ONLY!)
+    private final Object pdfCacheLock = new Object();  // Fast <0.01ms Map lookup (safe on UI thread!)
     private final Map<Integer, Bitmap> pdfPreviewCache = new HashMap<>();
     private final java.util.concurrent.ExecutorService pdfExec = java.util.concurrent.Executors.newSingleThreadExecutor();
     private volatile int pdfRenderSeq = 0;
@@ -1761,77 +1734,57 @@ public class MainActivity extends Activity {
 
     private void prefetchPdfNeighbors(int centerIdx, int seq) {
         pdfExec.execute(() -> {
-            // Sliding window: 10 pages ahead + 5 behind (15 pages total at fast 360px)
-            int[] offsets = {1, 2, 3, -1, 4, 5, -2, 6, 7, 8, -3, 9, 10, -4, -5};
+            // Keep 5 crisp 1080px pages in RAM: current + 2 ahead + 2 behind
+            int[] offsets = {1, -1, 2, -2};
             for (int off : offsets) {
                 if (seq != pdfRenderSeq) return;
                 int idx = centerIdx + off;
+                synchronized (pdfCacheLock) {
+                    if (pdfPreviewCache.containsKey(idx)) continue;
+                }
+                Bitmap bmp = null;
                 synchronized (pdfLock) {
                     if (pdfRenderer == null || idx < 0 || idx >= pdfRenderer.getPageCount()) continue;
-                    if (pdfPreviewCache.containsKey(idx)) continue;
                     try {
-                        Bitmap bmp = renderPdfPageLocked(idx, 360);
-                        if (bmp != null) {
-                            File ovFile = new File(overlayDir(), currentDocId + "_p" + idx + ".png");
-                            if (ovFile.exists()) {
-                                Bitmap ov = BitmapFactory.decodeFile(ovFile.getAbsolutePath());
-                                if (ov != null) {
-                                    new Canvas(bmp).drawBitmap(ov, null, new Rect(0, 0, bmp.getWidth(), bmp.getHeight()), new Paint(Paint.FILTER_BITMAP_FLAG));
-                                    ov.recycle();
-                                }
-                            }
-                            pdfPreviewCache.put(idx, bmp);
-                        }
+                        bmp = renderPdfPageLocked(idx, 1080);
                     } catch (Exception ignored) {}
                 }
+                if (bmp != null) {
+                    synchronized (pdfCacheLock) {
+                        if (seq == pdfRenderSeq) pdfPreviewCache.put(idx, bmp);
+                    }
+                }
             }
-            // Evict distant cached pages outside the 15-page sliding window
-            synchronized (pdfLock) {
+            // Evict pages further than 2 away to keep RAM clean
+            synchronized (pdfCacheLock) {
                 java.util.Iterator<Map.Entry<Integer, Bitmap>> it = pdfPreviewCache.entrySet().iterator();
                 while (it.hasNext()) {
                     Map.Entry<Integer, Bitmap> e = it.next();
-                    if (e.getKey() < centerIdx - 6 || e.getKey() > centerIdx + 12) {
-                        if (e.getValue() != null && !e.getValue().isRecycled()) e.getValue().recycle();
-                        it.remove();
-                    }
+                    if (Math.abs(e.getKey() - centerIdx) > 2) it.remove();
                 }
             }
         });
     }
 
     private Bitmap renderAdjacentComposite(int dir) {
+        // NEVER blocks UI thread on pdfLock or disk decode — instant 0ms RAM cache lookup!
         try {
             if ("pdf".equals(currentKind) && pdfRenderer != null) {
                 int target = pdfPageIdx + dir;
-                synchronized (pdfLock) {
-                    if (pdfRenderer == null || target < 0 || target >= pdfRenderer.getPageCount()) return null;
+                if (target < 0 || target >= pdfRenderer.getPageCount()) return null;
+                synchronized (pdfCacheLock) {
                     Bitmap cached = pdfPreviewCache.get(target);
-                    if (cached != null && !cached.isRecycled()) {
-                        return cached.copy(Bitmap.Config.ARGB_8888, false);
-                    }
-                    // Ultra-fast 360px fallback if user swiped past the 15-page window
-                    Bitmap bmp = renderPdfPageLocked(target, 360);
-                    if (bmp == null) return null;
-                    File ovFile = new File(overlayDir(), currentDocId + "_p" + target + ".png");
-                    if (ovFile.exists()) {
-                        Bitmap ov = BitmapFactory.decodeFile(ovFile.getAbsolutePath());
-                        if (ov != null) {
-                            new Canvas(bmp).drawBitmap(ov, null, new Rect(0, 0, bmp.getWidth(), bmp.getHeight()), new Paint(Paint.FILTER_BITMAP_FLAG));
-                            ov.recycle();
-                        }
-                    }
-                    return bmp;
+                    if (cached != null && !cached.isRecycled()) return cached;
                 }
+                return null;
             } else if ("image".equals(currentKind) && !imageDocs.isEmpty()) {
                 int target = imageIdx + dir;
                 if (target < 0 || target >= imageDocs.size()) return null;
                 synchronized (imgPreviewCache) {
                     Bitmap cached = imgPreviewCache.get(target);
-                    if (cached != null && !cached.isRecycled()) {
-                        return cached.copy(cached.getConfig() != null ? cached.getConfig() : Bitmap.Config.RGB_565, false);
-                    }
+                    if (cached != null && !cached.isRecycled()) return cached;
                 }
-                return buildImagePreview(target);
+                return null;
             }
         } catch (Exception ignored) {}
         return null;
@@ -1845,45 +1798,39 @@ public class MainActivity extends Activity {
         prefs.edit().putInt("pdf_" + docId, targetIdx).apply();
         pdfPageLbl.setText((targetIdx + 1) + " / " + pdfRenderer.getPageCount());
 
-        // 1. Instantly show pre-rendered 360px preview if available (0ms UI block!)
-        Bitmap fastPreview = null;
-        synchronized (pdfLock) {
-            Bitmap c = pdfPreviewCache.get(targetIdx);
-            if (c != null && !c.isRecycled()) {
-                fastPreview = c.copy(Bitmap.Config.ARGB_8888, false);
-            }
+        // 1. If already in our crisp 1080px RAM cache -> show immediately (0ms, zero stutter!)
+        Bitmap cached;
+        synchronized (pdfCacheLock) {
+            cached = pdfPreviewCache.get(targetIdx);
         }
-        if (fastPreview != null) {
-            annotateView.setPageBitmaps(fastPreview, null);
+        if (cached != null && !cached.isRecycled()) {
+            File ovFile = new File(overlayDir(), docId + "_p" + targetIdx + ".png");
+            Bitmap ov = ovFile.exists() ? BitmapFactory.decodeFile(ovFile.getAbsolutePath()) : null;
+            annotateView.setPageBitmaps(cached, ov);
+            prefetchPdfNeighbors(targetIdx, seq);
+            return;
         }
 
-        // 2. Debounce hi-res 1600px render by 180ms so rapid flipping never stalls on skipped pages
-        annotateView.postDelayed(() -> {
+        // 2. Otherwise render in background at crisp 1080px, show, and prefetch neighbors
+        pdfExec.execute(() -> {
             if (seq != pdfRenderSeq) return;
-            pdfExec.execute(() -> {
+            Bitmap bmp;
+            synchronized (pdfLock) {
+                if (pdfRenderer == null || seq != pdfRenderSeq) return;
+                bmp = renderPdfPageLocked(targetIdx, 1080);
+            }
+            if (bmp == null || seq != pdfRenderSeq) return;
+            synchronized (pdfCacheLock) {
+                pdfPreviewCache.put(targetIdx, bmp);
+            }
+            File ovFile = new File(overlayDir(), docId + "_p" + targetIdx + ".png");
+            Bitmap ov = ovFile.exists() ? BitmapFactory.decodeFile(ovFile.getAbsolutePath()) : null;
+            runOnUiThread(() -> {
                 if (seq != pdfRenderSeq) return;
-                Bitmap hiRes;
-                synchronized (pdfLock) {
-                    if (pdfRenderer == null || seq != pdfRenderSeq) return;
-                    hiRes = renderPdfPageLocked(targetIdx, 1600);
-                }
-                if (hiRes == null || seq != pdfRenderSeq) {
-                    if (hiRes != null) hiRes.recycle();
-                    return;
-                }
-                File ovFile = new File(overlayDir(), docId + "_p" + targetIdx + ".png");
-                Bitmap ov = ovFile.exists() ? BitmapFactory.decodeFile(ovFile.getAbsolutePath()) : null;
-                runOnUiThread(() -> {
-                    if (seq != pdfRenderSeq) {
-                        hiRes.recycle();
-                        if (ov != null) ov.recycle();
-                        return;
-                    }
-                    annotateView.setPageBitmaps(hiRes, ov);
-                });
-                prefetchPdfNeighbors(targetIdx, seq);
+                annotateView.setPageBitmaps(bmp, ov);
             });
-        }, fastPreview != null ? 180 : 0);
+            prefetchPdfNeighbors(targetIdx, seq);
+        });
     }
 
     private void stepPdf(int d) {

@@ -215,7 +215,6 @@ public class AnnotateView extends View {
     public float getZoom() { return zoom; }
 
     public void setPageBitmaps(Bitmap bg, Bitmap existingOverlay) {
-        if (this.bgBitmap != null && !this.bgBitmap.isRecycled()) this.bgBitmap.recycle();
         this.bgBitmap = bg;
         items.clear();
         selectItem(null, false);
@@ -223,7 +222,7 @@ public class AnnotateView extends View {
         if (bg != null) {
             overlayBitmap = Bitmap.createBitmap(bg.getWidth(), bg.getHeight(), Bitmap.Config.ARGB_8888);
             overlayCanvas = new Canvas(overlayBitmap);
-            if (existingOverlay != null) {
+            if (existingOverlay != null && !existingOverlay.isRecycled()) {
                 overlayCanvas.drawBitmap(existingOverlay, null,
                         new RectF(0, 0, bg.getWidth(), bg.getHeight()), bmpPaint);
             }
@@ -238,7 +237,6 @@ public class AnnotateView extends View {
     }
 
     private void recycleAdjacent() {
-        if (adjacentBitmap != null && !adjacentBitmap.isRecycled()) adjacentBitmap.recycle();
         adjacentBitmap = null;
     }
 
