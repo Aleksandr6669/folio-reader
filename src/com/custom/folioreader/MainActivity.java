@@ -724,22 +724,28 @@ public class MainActivity extends Activity {
         bookBotBar.setOrientation(LinearLayout.HORIZONTAL);
         bookBotBar.setGravity(Gravity.CENTER_VERTICAL);
         bookBotBar.setBackgroundColor(Color.argb(244, 20, 22, 28));
-        bookBotBar.setPadding(dp(20), dp(10), dp(20), dp(12));
+        bookBotBar.setPadding(dp(16), dp(10), dp(16), dp(12));
 
+        FrameLayout bookBotInner = new FrameLayout(this);
         bookPrevBtn = makeBtn(tr("← Назад", "← Prev"), Color.parseColor("#2A2D38"), Color.WHITE);
         bookPrevBtn.setOnClickListener(v -> bookPageView.flipPage(-1));
-        bookBotBar.addView(bookPrevBtn);
+        bookBotInner.addView(bookPrevBtn, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.START | Gravity.CENTER_VERTICAL));
 
         bookPageLbl = new TextView(this);
-        bookPageLbl.setTextColor(Color.parseColor("#D1D5DB"));
+        bookPageLbl.setTextColor(Color.WHITE);
         bookPageLbl.setGravity(Gravity.CENTER);
         bookPageLbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
-        bookBotBar.addView(bookPageLbl, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        bookBotInner.addView(bookPageLbl, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
 
         bookNextBtn = makeBtn(tr("Вперёд →", "Next →"), Color.parseColor("#2A2D38"), Color.WHITE);
         bookNextBtn.setOnClickListener(v -> bookPageView.flipPage(1));
-        bookBotBar.addView(bookNextBtn);
+        bookBotInner.addView(bookNextBtn, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.END | Gravity.CENTER_VERTICAL));
 
+        bookBotBar.addView(bookBotInner, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         bookBotBar.setVisibility(View.GONE);
         bookView.addView(bookBotBar, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
     }
@@ -749,11 +755,12 @@ public class MainActivity extends Activity {
     }
 
     private void showTextActionSheet(String word, String sentence, String paragraph) {
-        final String selectedSent = (sentence != null && !sentence.trim().isEmpty()) ? sentence.trim() : word;
-        AppleSheet sheet = new AppleSheet(root, tr("Выделенное предложение", "Selected Sentence"));
+        final String selectedWord = (word != null && !word.trim().isEmpty()) ? word.trim() : "";
+        final String selectedSent = (sentence != null && !sentence.trim().isEmpty()) ? sentence.trim() : selectedWord;
+        AppleSheet sheet = new AppleSheet(root, tr("Выделенный текст", "Selected Text"));
 
         TextView preview = new TextView(this);
-        preview.setText(selectedSent);
+        preview.setText(selectedWord);
         preview.setTextColor(Color.WHITE);
         preview.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
         preview.setMaxLines(6);
@@ -774,13 +781,13 @@ public class MainActivity extends Activity {
         trLp.bottomMargin = dp(10);
         sheet.getContent().addView(transResult, trLp);
 
-        final String[] activeText = {selectedSent};
+        final String[] activeText = {selectedWord};
 
         sheet.addSegmented(
                 new String[]{tr("Слово", "Word"), tr("Предложение", "Sentence")},
-                1,
+                0,
                 idx -> {
-                    activeText[0] = (idx == 0) ? word : selectedSent;
+                    activeText[0] = (idx == 0) ? selectedWord : selectedSent;
                     preview.setText(activeText[0]);
                     transResult.setVisibility(View.GONE);
                 });
@@ -1321,21 +1328,26 @@ public class MainActivity extends Activity {
         canvasReadBotPill.setPadding(dp(16), dp(10), dp(16), dp(12));
         canvasReadBotPill.setElevation(dp(8));
 
-        Button pPrev = makeBtn("‹ Назад", Color.parseColor("#2A2D38"), Color.WHITE);
+        FrameLayout pdfBotInner = new FrameLayout(this);
+        Button pPrev = makeBtn(tr("← Назад", "← Prev"), Color.parseColor("#2A2D38"), Color.WHITE);
         pPrev.setOnClickListener(v -> annotateView.flipPageAnimated(-1));
-        canvasReadBotPill.addView(pPrev);
+        pdfBotInner.addView(pPrev, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.START | Gravity.CENTER_VERTICAL));
 
         pdfPageLbl = new TextView(this);
         pdfPageLbl.setTextColor(Color.WHITE);
         pdfPageLbl.setGravity(Gravity.CENTER);
         pdfPageLbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
-        pdfPageLbl.setPadding(dp(10), 0, dp(10), 0);
-        canvasReadBotPill.addView(pdfPageLbl, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        pdfBotInner.addView(pdfPageLbl, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
 
-        Button pNext = makeBtn("Вперёд ›", Color.parseColor("#2A2D38"), Color.WHITE);
+        Button pNext = makeBtn(tr("Вперёд →", "Next →"), Color.parseColor("#2A2D38"), Color.WHITE);
         pNext.setOnClickListener(v -> annotateView.flipPageAnimated(1));
-        canvasReadBotPill.addView(pNext);
+        pdfBotInner.addView(pNext, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.END | Gravity.CENTER_VERTICAL));
 
+        canvasReadBotPill.addView(pdfBotInner, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         canvasReadBotPill.setVisibility(View.GONE);
         canvasView.addView(canvasReadBotPill, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
