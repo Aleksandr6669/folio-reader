@@ -377,6 +377,34 @@ public class BookPageView extends View {
 
         String foot = (pageIdx + 1) + " из " + pages.size();
         canvas.drawText(foot, w / 2f, h - padBot * 0.35f, footerPaint);
+
+        if (bookmarked && pageIdx == currentPage) {
+            float d = getResources().getDisplayMetrics().density;
+            float rw = 24f * d;
+            float rh = 42f * d;
+            float rx = w - padH * 0.85f - rw;
+            float ry = 0f;
+            android.graphics.Path flag = new android.graphics.Path();
+            flag.moveTo(rx, ry);
+            flag.lineTo(rx + rw, ry);
+            flag.lineTo(rx + rw, ry + rh);
+            flag.lineTo(rx + rw / 2f, ry + rh - 10f * d);
+            flag.lineTo(rx, ry + rh);
+            flag.close();
+            Paint fp = new Paint(Paint.ANTI_ALIAS_FLAG);
+            fp.setColor(Color.parseColor("#FF3B30"));
+            fp.setShadowLayer(4f * d, 0f, 2f * d, Color.argb(110, 0, 0, 0));
+            canvas.drawPath(flag, fp);
+        }
+    }
+
+    private boolean bookmarked = false;
+
+    public void setBookmarked(boolean b) {
+        if (this.bookmarked != b) {
+            this.bookmarked = b;
+            invalidate();
+        }
     }
 
     private boolean hasPrevChapter = false, hasNextChapter = false;

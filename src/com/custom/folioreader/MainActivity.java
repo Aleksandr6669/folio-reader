@@ -623,6 +623,7 @@ public class MainActivity extends Activity {
                 }
                 if (currentDocId != null) {
                     prefs.edit().putInt("pg_" + currentDocId, pageIndex).putInt("ch_" + currentDocId, currentChapterIdx).apply();
+                    bookPageView.setBookmarked(isPageBookmarked(currentChapterIdx, pageIndex));
                 }
             }
             @Override
@@ -630,6 +631,10 @@ public class MainActivity extends Activity {
                 boolean show = bookTopBar.getVisibility() != View.VISIBLE;
                 bookTopBar.setVisibility(show ? View.VISIBLE : View.GONE);
                 bookBotBar.setVisibility(show ? View.VISIBLE : View.GONE);
+                if (show) {
+                    applyBarBlur(bookTopBar, bookPageView, true);
+                    applyBarBlur(bookBotBar, bookPageView, false);
+                }
             }
             @Override
             public void onTextSelected(String word, String sentence, String paragraph) {
@@ -696,6 +701,13 @@ public class MainActivity extends Activity {
             else voiceReader.speak(bookPageView.getCurrentPageText());
         });
         bookTopRow.addView(bookVoiceBtn);
+
+        Button bmBtn = makeBtn(tr("⚑ Закладки", "⚑ Bookmarks"), Color.parseColor("#22252C"), Color.parseColor("#FF453A"));
+        LinearLayout.LayoutParams bmLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        bmLp.rightMargin = dp(8);
+        bmBtn.setLayoutParams(bmLp);
+        bmBtn.setOnClickListener(v -> showBookmarksDialog());
+        bookTopRow.addView(bmBtn);
 
         Button settingsBtn = makeBtn(tr("⚙ Настройки", "⚙ Settings"), Color.parseColor("#22252C"), Color.WHITE);
         settingsBtn.setOnClickListener(v -> showBookSettingsDialog());
@@ -858,6 +870,119 @@ public class MainActivity extends Activity {
                 loadCurrentChapter(0);
                 sheet.dismiss();
             });
+        }
+        sheet.show();
+    }
+
+    private void applyBarBlur(View bar, View sourceView, boolean isTop) {
+        if (bar == null || sourceView == null) return;
+        bar.post(() -> {
+            try {
+                int sw = sourceView.getWidth(), sh = sourceView.getHeight();
+                int bw = bar.getWidth(), bh = bar.getHeight();
+                if (sw < 40 || sh < 40 || bw < 20 || bh < 10) return;
+                int tw = Math.max(48, sw / 10);
+                int th = Math.max(48, sh / 10);
+                Bitmap snap = Bitmap.createBitmap(tw, th, Bitmap.Config.ARGB_8888);
+                Canvas sc = new Canvas(snap);
+                sc.scale((float) tw / sw, (float) th / sh);
+                sourceView.draw(sc);
+                int cropH = Math.max(6, Math.min(th, Math.round(th * ((float) bh / sh))));
+                int cropY = isTop ? 0 : Math.max(0, th - cropH);
+                Bitmap strip = Bitmap.createBitmap(snap, 0, cropY, tw, cropH);
+                snap.recycle();
+                Bitmap blurred = AppleSheet.fastBlur(strip, 3);
+                strip.recycle();
+                if (blurred != null) {
+                    Bitmap glass = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888);
+                    Canvas gc = new Canvas(glass);
+                    Paint bp = new Paint(Paint.FILTER_BITMAP_FLAG);
+                    gc.drawBitmap(blurred, null, new Rect(0, 0, bw, bh), bp);
+                    blurred.recycle();
+                    gc.drawColor(Color.argb(125, 20, 22, 32));
+                    Paint line = new Paint();
+                    line.setColor(Color.argb(55, 255, 255, 255));
+                    line.setStrokeWidth(dp(1));
+                    float ly = isTop ? bh - 1 : 0;
+                    gc.drawLine(0, ly, bw, ly, line);
+                    bar.setBackground(new android.graphics.drawable.BitmapDrawable(getResources(), glass));
+                }
+            } catch (Exception ignored) {}
+        });
+    }
+
+    private JSONArray getBookmarks() {
+        if (currentDocId == null) return new JSONArray();
+        try {
+            return new JSONArray(prefs.getString("bm_" + currentDocId, "[]"));
+        } catch (Exception e) {
+            return new JSONArray();
+        }
+    }
+
+    private void saveBookmarks(JSONArray arr) {
+        if (currentDocId == null) return;
+        prefs.edit().putString("bm_" + currentDocId, arr.toString()).apply();
+    }
+
+    private boolean isPageBookmarked(int ch, int pg) {
+        JSONArray arr = getBookmarks();
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject o = arr.optJSONObject(i);
+            if (o != null && o.optInt("ch", -1) == ch && o.optInt("pg", -1) == pg) return true;
+        }
+        return false;
+    }
+
+    private void showBookmarksDialog() {
+        if (currentDocId == null || bookPageView == null) return;
+        int curCh = currentChapterIdx;
+        int curPg = bookPageView.getCurrentPage();
+        JSONArray arr = getBookmarks();
+        boolean already = isPageBookmarked(curCh, curPg);
+
+        AppleSheet sheet = new AppleSheet(root, tr("Закладки", "Bookmarks"));
+        if (already) {
+            sheet.addActionRow(tr("✕ Убрать закладку с этой страницы", "✕ Remove Bookmark Here"), Color.parseColor("#FF453A"), () -> {
+                JSONArray next = new JSONArray();
+                for (int i = 0; i < arr.length(); i++) {
+                    JSONObject o = arr.optJSONObject(i);
+                    if (o != null && !(o.optInt("ch", -1) == curCh && o.optInt("pg", -1) == curPg)) next.put(o);
+                }
+                saveBookmarks(next);
+                bookPageView.setBookmarked(false);
+                sheet.dismiss();
+            });
+        } else if (arr.length() < 10) {
+            sheet.addActionRow(tr("⚑ Поставить закладку", "⚑ Add Bookmark"), Color.parseColor("#FF453A"), () -> {
+                try {
+                    JSONObject o = new JSONObject();
+                    o.put("ch", curCh);
+                    o.put("pg", curPg);
+                    arr.put(o);
+                    saveBookmarks(arr);
+                    bookPageView.setBookmarked(true);
+                } catch (Exception ignored) {}
+                sheet.dismiss();
+            });
+        }
+
+        if (arr.length() > 0) {
+            sheet.addSectionLabel(tr("Сохранённые (до 10)", "Saved (up to 10)"));
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.optJSONObject(i);
+                if (o == null) continue;
+                final int bCh = o.optInt("ch", 0);
+                final int bPg = o.optInt("pg", 0);
+                String label = "⚑ " + tr("Закладка ", "Bookmark ") + (i + 1)
+                        + "  ·  " + tr("Гл. ", "Ch. ") + (bCh + 1) + ", " + tr("Стр. ", "P. ") + (bPg + 1);
+                boolean isHere = (bCh == curCh && bPg == curPg);
+                sheet.addActionRow(label, isHere ? Color.parseColor("#FF453A") : Color.WHITE, () -> {
+                    currentChapterIdx = bCh;
+                    loadCurrentChapter(bPg);
+                    sheet.dismiss();
+                });
+            }
         }
         sheet.show();
     }
@@ -1513,10 +1638,14 @@ public class MainActivity extends Activity {
         boolean edit = annotateView.isEditMode();
         canvasEditTopPill.setVisibility(edit ? View.VISIBLE : View.GONE);
         canvasBotDock.setVisibility(edit ? View.VISIBLE : View.GONE);
-        canvasTopPill.setVisibility(!edit && canvasHudVisible ? View.VISIBLE : View.GONE);
+        boolean showTop = !edit && canvasHudVisible;
+        canvasTopPill.setVisibility(showTop ? View.VISIBLE : View.GONE);
         boolean multiPage = ("pdf".equals(currentKind) && pdfRenderer != null && pdfRenderer.getPageCount() > 1)
                 || ("image".equals(currentKind) && imageDocs.size() > 1);
-        canvasReadBotPill.setVisibility(!edit && canvasHudVisible && multiPage ? View.VISIBLE : View.GONE);
+        boolean showBot = !edit && canvasHudVisible && multiPage;
+        canvasReadBotPill.setVisibility(showBot ? View.VISIBLE : View.GONE);
+        if (showTop) applyBarBlur(canvasTopPill, annotateView, true);
+        if (showBot) applyBarBlur(canvasReadBotPill, annotateView, false);
     }
 
     private void selectTool(int tId) {
