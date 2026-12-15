@@ -88,8 +88,8 @@ public class BookPageView extends View {
 
     public void setHtmlContent(String html, int initialPage) {
         final String safeHtml = html != null ? html : "";
-        currentPage = Math.max(0, initialPage);
-        post(() -> {
+        currentPage = initialPage;
+        Runnable apply = () -> {
             int maxW = Math.max(320, getWidth() - padH * 2);
             int maxH = Math.max(400, Math.round((getHeight() - padTop - padBot) * 0.78f));
             Html.ImageGetter imgGetter = source -> {
@@ -123,7 +123,9 @@ public class BookPageView extends View {
             showingNextPreview = false;
             fullText = Html.fromHtml(safeHtml, Html.FROM_HTML_MODE_LEGACY, imgGetter, null);
             paginate();
-        });
+        };
+        if (getWidth() > 0 && getHeight() > 0) apply.run();
+        else post(apply);
     }
 
     private Bitmap coverBitmap = null;

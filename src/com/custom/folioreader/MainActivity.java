@@ -644,10 +644,9 @@ public class MainActivity extends Activity {
             public void onToggleHud() {
                 boolean show = bookTopBar.getVisibility() != View.VISIBLE;
                 bookTopBar.setVisibility(show ? View.VISIBLE : View.GONE);
-                bookBotBar.setVisibility(show ? View.VISIBLE : View.GONE);
+                bookBotBar.setVisibility(View.GONE);
                 if (show) {
                     applyBarBlur(bookTopBar, bookPageView, true);
-                    applyBarBlur(bookBotBar, bookPageView, false);
                 }
             }
             @Override
@@ -1657,15 +1656,12 @@ public class MainActivity extends Activity {
         canvasBotDock.setVisibility(edit ? View.VISIBLE : View.GONE);
         boolean showTop = !edit && canvasHudVisible;
         canvasTopPill.setVisibility(showTop ? View.VISIBLE : View.GONE);
-        boolean multiPage = ("pdf".equals(currentKind) && pdfRenderer != null && pdfRenderer.getPageCount() > 1);
-        boolean showBot = !edit && canvasHudVisible && multiPage;
-        canvasReadBotPill.setVisibility(showBot ? View.VISIBLE : View.GONE);
+        canvasReadBotPill.setVisibility(View.GONE);
         if (edit) {
             applyBarBlur(canvasEditTopPill, annotateView, true);
             applyBarBlur(canvasBotDock, annotateView, false);
         }
         if (showTop) applyBarBlur(canvasTopPill, annotateView, true);
-        if (showBot) applyBarBlur(canvasReadBotPill, annotateView, false);
     }
 
     private void selectTool(int tId) {
