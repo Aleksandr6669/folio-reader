@@ -1176,10 +1176,15 @@ public class MainActivity extends Activity {
                     prefs.edit().putInt("tts_pause", idx).apply();
                 });
 
-        sheet.addActionRow(tr("Язык чтения: ", "Reading Language: ") + langNameFor(prefs.getString("tts_lang", "auto")) + "  ›", Color.WHITE, () -> {
-            sheet.dismiss();
-            showLangPickerSheet(tr("Язык чтения", "Reading Language"), "tts_lang", true);
+        TextView[] voiceLangRowRef = new TextView[1];
+        LinearLayout voiceLangList = buildInlineLangGrid("tts_lang", true, code -> {
+            if (voiceLangRowRef[0] != null) {
+                voiceLangRowRef[0].setText(tr("Язык чтения: ", "Reading Language: ") + langNameFor(code) + "  ›");
+            }
         });
+        voiceLangRowRef[0] = sheet.addExpandableRow(
+                tr("Язык чтения: ", "Reading Language: ") + langNameFor(prefs.getString("tts_lang", "auto")),
+                voiceLangList);
 
         sheet.addActionRow(tr("Системные голоса  ›", "System Voices  ›"), Color.parseColor("#D1D5DB"), () -> {
             sheet.dismiss();
@@ -1189,10 +1194,15 @@ public class MainActivity extends Activity {
 
         // 3. Перевод (Translation)
         sheet.beginSection(tr("Перевод", "Translation"));
-        sheet.addActionRow(tr("Язык перевода: ", "Translate to: ") + langNameFor(prefs.getString("trans_target", "auto")) + "  ›", Color.WHITE, () -> {
-            sheet.dismiss();
-            showLangPickerSheet(tr("Язык перевода", "Translate to"), "trans_target", false);
+        TextView[] transLangRowRef = new TextView[1];
+        LinearLayout transLangList = buildInlineLangGrid("trans_target", false, code -> {
+            if (transLangRowRef[0] != null) {
+                transLangRowRef[0].setText(tr("Язык перевода: ", "Translate to: ") + langNameFor(code) + "  ›");
+            }
         });
+        transLangRowRef[0] = sheet.addExpandableRow(
+                tr("Язык перевода: ", "Translate to: ") + langNameFor(prefs.getString("trans_target", "auto")),
+                transLangList);
         sheet.endSection();
 
         // 4. Оформление и язык приложения (App Appearance & Language)
@@ -1206,20 +1216,103 @@ public class MainActivity extends Activity {
                         int curScroll = sheet.getScrollY();
                         appBeige = wantBeige;
                         prefs.edit().putBoolean("app_beige", appBeige).apply();
-                        applyThemeAndLangInPlace(sheet, curScroll);
+                        root.postDelayed(() -> applyThemeAndLangInPlace(sheet, curScroll), 210);
                     }
                 });
 
-        sheet.addActionRow(tr("Язык интерфейса: ", "Interface Language: ") + (langEn ? "English" : "Русский") + "  ›", Color.WHITE, () -> {
-            int curScroll = sheet.getScrollY();
-            sheet.dismissImmediate();
-            showInterfaceLangPickerSheet(curScroll);
-        });
+        LinearLayout uiLangList = new LinearLayout(this);
+        uiLangList.setOrientation(LinearLayout.VERTICAL);
+        uiLangList.setPadding(dp(4), dp(4), dp(4), dp(2));
+        String[][] uiLangs = {{"ru", "Русский"}, {"en", "English"}};
+        int actBg = appBeige ? Color.parseColor("#2B2318") : Color.WHITE;
+        int actTxt = appBeige ? Color.parseColor("#F8F3E6") : Color.parseColor("#0E0F12");
+        int inactBg = appBeige ? Color.parseColor("#E4D8C3") : Color.parseColor("#232632");
+        int inactTxt = appBeige ? Color.parseColor("#2B2318") : Color.WHITE;
+        for (String[] pair : uiLangs) {
+            boolean isEn = "en".equals(pair[0]);
+            boolean active = (isEn == langEn);
+            Button b = makeBtn((active ? "✓  " : "    ") + pair[1],
+                    active ? actBg : inactBg,
+                    active ? actTxt : inactTxt);
+            b.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+            b.setPadding(dp(16), dp(12), dp(16), dp(12));
+            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            blp.bottomMargin = dp(6);
+            b.setOnClickListener(v -> {
+                if (isEn != langEn) {
+                    int curScroll = sheet.getScrollY();
+                    langEn = isEn;
+                    prefs.edit().putBoolean("lang_en", langEn).apply();
+                    applyThemeAndLangInPlace(sheet, curScroll);
+                } else {
+                    uiLangList.setVisibility(View.GONE);
+                }
+            });
+            uiLangList.addView(b, blp);
+        }
+        sheet.addExpandableRow(
+                tr("Язык интерфейса: ", "Interface Language: ") + (langEn ? "English" : "Русский"),
+                uiLangList);
         sheet.endSection();
 
         if (immediate) sheet.showImmediate();
         else sheet.show();
         if (scrollY > 0) sheet.scrollToY(scrollY);
+    }
+
+    private LinearLayout buildInlineLangGrid(String prefKey, boolean isVoice, java.util.function.Consumer<String> onPicked) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(2), dp(4), dp(2), dp(2));
+        final String[] cur = {prefs.getString(prefKey, "auto")};
+        int actBg = appBeige ? Color.parseColor("#2B2318") : Color.WHITE;
+        int actTxt = appBeige ? Color.parseColor("#F8F3E6") : Color.parseColor("#0E0F12");
+        int inactBg = appBeige ? Color.parseColor("#E4D8C3") : Color.parseColor("#232632");
+        int inactTxt = appBeige ? Color.parseColor("#2B2318") : Color.WHITE;
+        List<Button> allBtns = new ArrayList<>();
+        List<String> allCodes = new ArrayList<>();
+        List<String> allNames = new ArrayList<>();
+
+        for (int i = 0; i < SUPPORTED_LANGS.length; i += 2) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            for (int c = 0; c < 2; c++) {
+                if (i + c >= SUPPORTED_LANGS.length) break;
+                final String code = SUPPORTED_LANGS[i + c][0];
+                final String name = "auto".equals(code) ? tr("Авто", "Auto") : SUPPORTED_LANGS[i + c][1];
+                boolean active = code.equals(cur[0]);
+                Button b = makeBtn((active ? "✓ " : "") + name,
+                        active ? actBg : inactBg,
+                        active ? actTxt : inactTxt);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                if (c == 0) lp.rightMargin = dp(6);
+                b.setLayoutParams(lp);
+                b.setOnClickListener(v -> {
+                    cur[0] = code;
+                    prefs.edit().putString(prefKey, code).apply();
+                    if (isVoice && voiceReader != null) voiceReader.setVoiceLang(code);
+                    for (int k = 0; k < allBtns.size(); k++) {
+                        boolean isAct = allCodes.get(k).equals(code);
+                        allBtns.get(k).setText((isAct ? "✓ " : "") + allNames.get(k));
+                        allBtns.get(k).setBackground(pillBg(isAct ? actBg : inactBg, 14, 0));
+                        allBtns.get(k).setTextColor(isAct ? actTxt : inactTxt);
+                    }
+                    if (onPicked != null) onPicked.accept(code);
+                    box.animate().alpha(0f).translationY(-dp(8)).setDuration(150)
+                            .withEndAction(() -> box.setVisibility(View.GONE)).start();
+                });
+                allBtns.add(b);
+                allCodes.add(code);
+                allNames.add(name);
+                row.addView(b);
+            }
+            LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            rLp.bottomMargin = dp(6);
+            box.addView(row, rLp);
+        }
+        return box;
     }
 
     private void applyThemeAndLangInPlace(AppleSheet currentSheet, int savedScrollY) {

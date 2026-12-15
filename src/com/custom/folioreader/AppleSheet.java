@@ -172,17 +172,27 @@ public class AppleSheet {
         return tv;
     }
 
-    public LinearLayout addSegmented(String[] labels, int activeIdx, SegListener listener) {
-        LinearLayout seg = new LinearLayout(ctx);
-        seg.setOrientation(LinearLayout.HORIZONTAL);
+    public View addSegmented(String[] labels, int activeIdx, SegListener listener) {
+        FrameLayout container = new FrameLayout(ctx);
         GradientDrawable sbg = new GradientDrawable();
         sbg.setColor(beigeTheme ? Color.parseColor("#E7DAC5") : Color.parseColor("#181A22"));
         sbg.setCornerRadius(dp(12));
         sbg.setStroke(dp(1), beigeTheme ? Color.argb(35, 43, 35, 24) : Color.argb(28, 255, 255, 255));
-        seg.setBackground(sbg);
-        seg.setPadding(dp(3), dp(3), dp(3), dp(3));
+        container.setBackground(sbg);
+        container.setPadding(dp(3), dp(3), dp(3), dp(3));
 
+        View indicator = new View(ctx);
+        GradientDrawable indBg = new GradientDrawable();
+        indBg.setColor(beigeTheme ? Color.parseColor("#2B2318") : Color.WHITE);
+        indBg.setCornerRadius(dp(9));
+        indicator.setBackground(indBg);
+        container.addView(indicator, new FrameLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        LinearLayout seg = new LinearLayout(ctx);
+        seg.setOrientation(LinearLayout.HORIZONTAL);
         TextView[] items = new TextView[labels.length];
+        final int[] curIdx = {Math.max(0, Math.min(labels.length - 1, activeIdx))};
+
         for (int i = 0; i < labels.length; i++) {
             final int idx = i;
             TextView item = new TextView(ctx);
@@ -191,32 +201,101 @@ public class AppleSheet {
             item.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
             item.setTypeface(Typeface.DEFAULT_BOLD);
             item.setPadding(dp(8), dp(9), dp(8), dp(9));
-            styleSegItem(item, i == activeIdx);
+            styleSegText(item, i == curIdx[0]);
             item.setOnClickListener(v -> {
-                for (int j = 0; j < items.length; j++) styleSegItem(items[j], j == idx);
+                if (curIdx[0] == idx) return;
+                curIdx[0] = idx;
+                for (int j = 0; j < items.length; j++) styleSegText(items[j], j == idx);
+                int w = seg.getWidth();
+                if (w > 0 && labels.length > 0) {
+                    float targetX = idx * (w / (float) labels.length);
+                    indicator.animate()
+                            .translationX(targetX)
+                            .setDuration(220)
+                            .setInterpolator(new DecelerateInterpolator(1.5f))
+                            .start();
+                }
                 if (listener != null) listener.onSelect(idx);
             });
             items[i] = item;
             seg.addView(item, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         }
+        container.addView(seg, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        seg.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or2, ob) -> {
+            int w = r - l;
+            int h = b - t;
+            if (w > 0 && h > 0 && labels.length > 0) {
+                int itemW = Math.round(w / (float) labels.length);
+                FrameLayout.LayoutParams ilp = (FrameLayout.LayoutParams) indicator.getLayoutParams();
+                if (ilp.width != itemW || ilp.height != h) {
+                    ilp.width = itemW;
+                    ilp.height = h;
+                    indicator.setLayoutParams(ilp);
+                }
+                indicator.setTranslationX(curIdx[0] * (w / (float) labels.length));
+            }
+        });
+
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.bottomMargin = dp(8);
-        activeBox.addView(seg, lp);
-        return seg;
+        activeBox.addView(container, lp);
+        return container;
     }
 
-    private void styleSegItem(TextView tv, boolean active) {
-        GradientDrawable gd = new GradientDrawable();
+    private void styleSegText(TextView tv, boolean active) {
         if (beigeTheme) {
-            gd.setColor(active ? Color.parseColor("#2B2318") : Color.TRANSPARENT);
             tv.setTextColor(active ? Color.parseColor("#F8F3E6") : Color.parseColor("#5C4D3C"));
         } else {
-            gd.setColor(active ? Color.WHITE : Color.TRANSPARENT);
             tv.setTextColor(active ? Color.parseColor("#0E0F12") : Color.parseColor("#9CA3AF"));
         }
-        gd.setCornerRadius(dp(9));
-        tv.setBackground(gd);
+    }
+
+    public TextView addExpandableRow(String label, LinearLayout dropdownContent) {
+        TextView row = addActionRow(label + "  ›", Color.WHITE, null);
+        dropdownContent.setVisibility(View.GONE);
+        dropdownContent.setAlpha(0f);
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        dlp.bottomMargin = dp(8);
+        activeBox.addView(dropdownContent, dlp);
+
+        final boolean[] open = {false};
+        row.setOnClickListener(v -> {
+            open[0] = !open[0];
+            String cur = row.getText().toString();
+            String base = cur.replaceAll("\\s+[›⌄]$", "");
+            if (open[0]) {
+                row.setText(base + "  ⌄");
+                dropdownContent.setVisibility(View.VISIBLE);
+                dropdownContent.setAlpha(0f);
+                dropdownContent.setTranslationY(-dp(10));
+                dropdownContent.animate()
+                        .alpha(1f)
+                        .translationY(0f)
+                        .setDuration(220)
+                        .setInterpolator(new DecelerateInterpolator(1.5f))
+                        .setListener(null)
+                        .start();
+            } else {
+                row.setText(base + "  ›");
+                dropdownContent.animate()
+                        .alpha(0f)
+                        .translationY(-dp(8))
+                        .setDuration(160)
+                        .setInterpolator(new DecelerateInterpolator())
+                        .setListener(new AnimatorListenerAdapter() {
+                            @Override
+                            public void onAnimationEnd(Animator animation) {
+                                if (!open[0]) dropdownContent.setVisibility(View.GONE);
+                            }
+                        })
+                        .start();
+            }
+        });
+        return row;
     }
 
     public TextView addActionRow(String label, int textColor, Runnable onClick) {
