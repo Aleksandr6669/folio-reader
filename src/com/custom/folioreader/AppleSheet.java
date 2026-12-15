@@ -125,7 +125,14 @@ public class AppleSheet {
 
     public void scrollToY(int y) {
         if (scroll != null && y > 0) {
-            scroll.post(() -> scroll.scrollTo(0, y));
+            scroll.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
+                @Override
+                public boolean onPreDraw() {
+                    scroll.getViewTreeObserver().removeOnPreDrawListener(this);
+                    scroll.scrollTo(0, y);
+                    return true;
+                }
+            });
         }
     }
 
