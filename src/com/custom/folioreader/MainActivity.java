@@ -311,9 +311,10 @@ public class MainActivity extends Activity {
         header.addView(libSetBtn);
         libraryView.addView(header);
 
-        // Filter pills
+        // Filter pills (hidden for clean Library UI)
         HorizontalScrollView filterScroll = new HorizontalScrollView(this);
         filterScroll.setHorizontalScrollBarEnabled(false);
+        filterScroll.setVisibility(View.GONE);
         LinearLayout filters = new LinearLayout(this);
         filters.setOrientation(LinearLayout.HORIZONTAL);
         filters.setPadding(dp(24), dp(2), dp(24), dp(12));
@@ -2387,11 +2388,84 @@ public class MainActivity extends Activity {
                         prefs.edit().putString("title_" + docId, metaTitle).apply();
                     }
                 }
-                runOnUiThread(this::refreshLibrary);
+                final String addedFileName = dest.getName();
+                final String addedTitle = prefs.getString("title_" + docId, safeName);
+                runOnUiThread(() -> {
+                    refreshLibrary();
+                    showBookAddedModal(addedFileName, addedTitle);
+                });
             } catch (Exception e) {
                 runOnUiThread(() -> Toast.makeText(this, "Ошибка открытия: " + e.getMessage(), Toast.LENGTH_LONG).show());
             }
         }).start();
+    }
+
+    private void showBookAddedModal(String fileName, String title) {
+        FrameLayout modalBg = new FrameLayout(this);
+        modalBg.setBackgroundColor(Color.argb(165, 0, 0, 0));
+        modalBg.setClickable(true);
+        modalBg.setElevation(dp(24));
+
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setGravity(Gravity.CENTER_HORIZONTAL);
+        card.setBackground(pillBg(Color.parseColor("#181A22"), 22, Color.argb(45, 255, 255, 255)));
+        card.setPadding(dp(24), dp(22), dp(24), dp(22));
+        card.setClickable(true);
+
+        ImageView coverIv = new ImageView(this);
+        coverIv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        coverIv.setBackground(pillBg(Color.parseColor("#22252C"), 12, Color.argb(30, 255, 255, 255)));
+        coverIv.setClipToOutline(true);
+        LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(dp(120), dp(168));
+        cLp.bottomMargin = dp(14);
+        card.addView(coverIv, cLp);
+
+        DocItem targetItem = null;
+        for (DocItem it : visibleDocs) {
+            if (it.fileName.equals(fileName)) { targetItem = it; break; }
+        }
+        if (targetItem != null) {
+            loadCoverAsync(targetItem, coverIv);
+        }
+
+        TextView titleTv = new TextView(this);
+        titleTv.setText(title != null ? title : fileName);
+        titleTv.setTextColor(Color.WHITE);
+        titleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f);
+        titleTv.setTypeface(Typeface.DEFAULT_BOLD);
+        titleTv.setGravity(Gravity.CENTER);
+        titleTv.setMaxLines(2);
+        titleTv.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(dp(240), ViewGroup.LayoutParams.WRAP_CONTENT);
+        tLp.bottomMargin = dp(18);
+        card.addView(titleTv, tLp);
+
+        LinearLayout btnRow = new LinearLayout(this);
+        btnRow.setOrientation(LinearLayout.HORIZONTAL);
+        btnRow.setGravity(Gravity.CENTER);
+
+        final DocItem openTarget = targetItem;
+        Button openBtn = makeBtn(tr("Открыть", "Open"), Color.WHITE, Color.parseColor("#0E0F12"));
+        LinearLayout.LayoutParams oLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        oLp.rightMargin = dp(8);
+        openBtn.setOnClickListener(v -> {
+            root.removeView(modalBg);
+            if (openTarget != null) openDocItem(openTarget);
+        });
+        btnRow.addView(openBtn, oLp);
+
+        Button libBtn = makeBtn(tr("Библиотека", "Library"), Color.parseColor("#2A2D38"), Color.WHITE);
+        libBtn.setOnClickListener(v -> root.removeView(modalBg));
+        btnRow.addView(libBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        card.addView(btnRow, new LinearLayout.LayoutParams(dp(240), ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        modalBg.setOnClickListener(v -> root.removeView(modalBg));
+        modalBg.addView(card, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+        root.addView(modalBg, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
     }
 
     private String queryDisplayName(Uri uri) {
@@ -2481,7 +2555,12 @@ public class MainActivity extends Activity {
                         pdfDoc.writeTo(fos);
                     }
                     prefs.edit().putString("title_" + docId, bookTitle).apply();
-                    runOnUiThread(this::refreshLibrary);
+                    final String addedFn = dest.getName();
+                    final String addedT = bookTitle;
+                    runOnUiThread(() -> {
+                        refreshLibrary();
+                        showBookAddedModal(addedFn, addedT);
+                    });
                 }
             } catch (Exception ignored) {
             } finally {
