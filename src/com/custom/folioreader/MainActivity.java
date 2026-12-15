@@ -2445,16 +2445,17 @@ public class MainActivity extends Activity {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setGravity(Gravity.CENTER_HORIZONTAL);
-        card.setBackground(pillBg(Color.parseColor("#181A22"), 22, Color.argb(45, 255, 255, 255)));
-        card.setPadding(dp(24), dp(22), dp(24), dp(22));
+        card.setBackground(pillBg(Color.parseColor("#181A22"), 26, Color.argb(45, 255, 255, 255)));
+        card.setPadding(dp(28), dp(26), dp(28), dp(26));
         card.setClickable(true);
 
         ImageView coverIv = new ImageView(this);
         coverIv.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        coverIv.setBackground(pillBg(Color.parseColor("#22252C"), 12, Color.argb(30, 255, 255, 255)));
+        coverIv.setBackground(pillBg(Color.parseColor("#22252C"), 16, Color.argb(35, 255, 255, 255)));
         coverIv.setClipToOutline(true);
-        LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(dp(120), dp(168));
-        cLp.bottomMargin = dp(14);
+        coverIv.setElevation(dp(8));
+        LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(dp(190), dp(266));
+        cLp.bottomMargin = dp(18);
         card.addView(coverIv, cLp);
 
         DocItem targetItem = null;
@@ -2468,13 +2469,13 @@ public class MainActivity extends Activity {
         TextView titleTv = new TextView(this);
         titleTv.setText(title != null ? title : fileName);
         titleTv.setTextColor(Color.WHITE);
-        titleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f);
+        titleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f);
         titleTv.setTypeface(Typeface.DEFAULT_BOLD);
         titleTv.setGravity(Gravity.CENTER);
-        titleTv.setMaxLines(2);
+        titleTv.setMaxLines(3);
         titleTv.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(dp(240), ViewGroup.LayoutParams.WRAP_CONTENT);
-        tLp.bottomMargin = dp(18);
+        LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(dp(290), ViewGroup.LayoutParams.WRAP_CONTENT);
+        tLp.bottomMargin = dp(22);
         card.addView(titleTv, tLp);
 
         LinearLayout btnRow = new LinearLayout(this);
@@ -2483,8 +2484,9 @@ public class MainActivity extends Activity {
 
         final DocItem openTarget = targetItem;
         Button openBtn = makeBtn(tr("Открыть", "Open"), Color.WHITE, Color.parseColor("#0E0F12"));
+        openBtn.setPadding(dp(16), dp(12), dp(16), dp(12));
         LinearLayout.LayoutParams oLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        oLp.rightMargin = dp(8);
+        oLp.rightMargin = dp(10);
         openBtn.setOnClickListener(v -> {
             root.removeView(modalBg);
             if (openTarget != null) openDocItem(openTarget);
@@ -2492,10 +2494,11 @@ public class MainActivity extends Activity {
         btnRow.addView(openBtn, oLp);
 
         Button libBtn = makeBtn(tr("Библиотека", "Library"), Color.parseColor("#2A2D38"), Color.WHITE);
+        libBtn.setPadding(dp(16), dp(12), dp(16), dp(12));
         libBtn.setOnClickListener(v -> root.removeView(modalBg));
         btnRow.addView(libBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        card.addView(btnRow, new LinearLayout.LayoutParams(dp(240), ViewGroup.LayoutParams.WRAP_CONTENT));
+        card.addView(btnRow, new LinearLayout.LayoutParams(dp(290), ViewGroup.LayoutParams.WRAP_CONTENT));
 
         modalBg.setOnClickListener(v -> root.removeView(modalBg));
         modalBg.addView(card, new FrameLayout.LayoutParams(

@@ -436,26 +436,20 @@ public class VoiceReader {
                         } catch (Exception ignored) {}
                     }
 
-                    // Wait for curPlayer to finish (or overlap by 140ms in Seamless mode to cut trailing silence!)
-                    int dur = 0;
-                    try { dur = curPlayer.getDuration(); } catch (Exception ignored) {}
-                    int overlapMs = (pauseMode == 0 && prepped != null && dur > 450) ? 140 : 0;
+                    // Always wait for curPlayer to finish completely (zero overlapping voices!)
                     synchronized (doneLock) {
                         while (!done[0] && mySession == sessionId && playing) {
-                            if (overlapMs > 0) {
-                                try {
-                                    int pos = curPlayer.getCurrentPosition();
-                                    if (dur - pos <= overlapMs) break;
-                                } catch (Exception ignored) {}
-                            }
-                            try { doneLock.wait(30); } catch (InterruptedException ignored) { break; }
+                            try { doneLock.wait(25); } catch (InterruptedException ignored) { break; }
                         }
                     }
                     if (curFile != null) curFile.delete();
 
-                    // Optional normal pause (260ms) when pauseMode == 2
-                    if (pauseMode == 2 && i + 1 < activeSpans.size() && mySession == sessionId && playing) {
-                        try { Thread.sleep(260); } catch (InterruptedException ignored) {}
+                    // Configurable pause after completion: 0=Seamless (0ms), 1=Short (120ms), 2=Normal (300ms)
+                    if (i + 1 < activeSpans.size() && mySession == sessionId && playing) {
+                        int pauseMs = (pauseMode == 0) ? 0 : (pauseMode == 1 ? 120 : 300);
+                        if (pauseMs > 0) {
+                            try { Thread.sleep(pauseMs); } catch (InterruptedException ignored) {}
+                        }
                     }
                 }
                 if (mySession == sessionId && playing) {
