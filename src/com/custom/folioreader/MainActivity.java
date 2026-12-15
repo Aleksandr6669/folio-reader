@@ -75,6 +75,7 @@ public class MainActivity extends Activity {
     private VoiceReader voiceReader;
     private boolean langEn = false;
     private boolean appBeige = false;
+    private int currentScreen = 0;
     private JSONArray currentChapters;
     private int currentChapterIdx = 0;
 
@@ -1096,6 +1097,10 @@ public class MainActivity extends Activity {
     }
 
     private void showBookSettingsDialog() {
+        showBookSettingsDialog(false);
+    }
+
+    private void showBookSettingsDialog(boolean immediate) {
         AppleSheet sheet = new AppleSheet(root, tr("Настройки", "Settings"));
 
         sheet.addSectionLabel(tr("Шрифт и размер", "Font & Size"));
@@ -1181,31 +1186,67 @@ public class MainActivity extends Activity {
                     boolean wantBeige = (idx == 1);
                     if (wantBeige != appBeige) {
                         appBeige = wantBeige;
-                        AppleSheet.beigeTheme = appBeige;
-                        prefs.edit()
-                                .putBoolean("app_beige", appBeige)
-                                .putBoolean("reopen_settings", true)
-                                .apply();
-                        sheet.dismiss();
-                        recreate();
+                        prefs.edit().putBoolean("app_beige", appBeige).apply();
+                        applyThemeAndLangInPlace(sheet);
                     }
                 });
 
         sheet.addSectionLabel(tr("Язык интерфейса", "Interface Language"));
-        sheet.addSegmented(new String[]{"Русский", "English"}, langEn ? 1 : 0, idx -> {
-            boolean wantEn = (idx == 1);
-            if (wantEn != langEn) {
-                langEn = wantEn;
-                prefs.edit()
-                        .putBoolean("lang_en", langEn)
-                        .putBoolean("reopen_settings", true)
-                        .apply();
-                sheet.dismiss();
-                recreate();
-            }
+        sheet.addActionRow(tr("Язык: ", "Language: ") + (langEn ? "English" : "Русский") + "  ›", Color.WHITE, () -> {
+            sheet.dismissImmediate();
+            showInterfaceLangPickerSheet();
         });
 
-        sheet.show();
+        if (immediate) sheet.showImmediate();
+        else sheet.show();
+    }
+
+    private void applyThemeAndLangInPlace(AppleSheet currentSheet) {
+        AppleSheet.beigeTheme = appBeige;
+        root.setBackgroundColor(appBeige ? Color.parseColor("#F4ECE0") : Color.parseColor("#111216"));
+        if (libraryView != null) {
+            root.removeView(libraryView);
+        }
+        buildLibraryView();
+        root.addView(libraryView, 0);
+        libraryView.setVisibility(currentScreen == 0 ? View.VISIBLE : View.GONE);
+        refreshLibrary();
+        if (bookTopBar != null) applyBarBlur(bookTopBar, bookPageView, true);
+        if (canvasTopPill != null) applyBarBlur(canvasTopPill, annotateView, true);
+        if (canvasEditTopPill != null) applyBarBlur(canvasEditTopPill, annotateView, true);
+        if (canvasBotDock != null) applyBarBlur(canvasBotDock, annotateView, false);
+        if (currentSheet != null) {
+            currentSheet.dismissImmediate();
+            showBookSettingsDialog(true);
+        }
+    }
+
+    private void showInterfaceLangPickerSheet() {
+        AppleSheet sheet = new AppleSheet(root, tr("Язык интерфейса", "Interface Language"));
+        String[][] langs = {
+                {"ru", "Русский"},
+                {"en", "English"}
+        };
+        for (String[] pair : langs) {
+            boolean isEn = "en".equals(pair[0]);
+            boolean active = (isEn == langEn);
+            sheet.addActionRow((active ? "✓  " : "    ") + pair[1],
+                    active ? Color.parseColor("#0A84FF") : Color.WHITE, () -> {
+                        if (isEn != langEn) {
+                            langEn = isEn;
+                            prefs.edit().putBoolean("lang_en", langEn).apply();
+                            applyThemeAndLangInPlace(sheet);
+                        } else {
+                            sheet.dismissImmediate();
+                            showBookSettingsDialog(true);
+                        }
+                    });
+        }
+        sheet.addActionRow(tr("Назад", "Back"), Color.parseColor("#8E8E93"), () -> {
+            sheet.dismissImmediate();
+            showBookSettingsDialog(true);
+        });
+        sheet.showImmediate();
     }
 
     private static final String[][] SUPPORTED_LANGS = {
@@ -1240,6 +1281,10 @@ public class MainActivity extends Activity {
     private void showLangPickerSheet(String title, String prefKey, boolean isVoice) {
         AppleSheet sheet = new AppleSheet(root, title);
         String cur = prefs.getString(prefKey, "auto");
+        int actBg = appBeige ? Color.parseColor("#2B2318") : Color.WHITE;
+        int actTxt = appBeige ? Color.parseColor("#F8F3E6") : Color.parseColor("#0E0F12");
+        int inactBg = appBeige ? Color.parseColor("#E7DAC5") : Color.parseColor("#22252C");
+        int inactTxt = appBeige ? Color.parseColor("#2B2318") : Color.WHITE;
         for (int i = 0; i < SUPPORTED_LANGS.length; i += 2) {
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
@@ -1249,8 +1294,8 @@ public class MainActivity extends Activity {
                 final String name = "auto".equals(code) ? tr("Авто", "Auto") : SUPPORTED_LANGS[i + c][1];
                 boolean active = code.equals(cur);
                 Button b = makeBtn((active ? "✓ " : "") + name,
-                        active ? Color.WHITE : Color.parseColor("#22252C"),
-                        active ? Color.parseColor("#0E0F12") : Color.WHITE);
+                        active ? actBg : inactBg,
+                        active ? actTxt : inactTxt);
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
                 if (c == 0) lp.rightMargin = dp(8);
                 b.setLayoutParams(lp);
@@ -1796,6 +1841,7 @@ public class MainActivity extends Activity {
     }
 
     private void showScreen(int idx) {
+        currentScreen = idx;
         libraryView.setVisibility(idx == 0 ? View.VISIBLE : View.GONE);
         bookView.setVisibility(idx == 1 ? View.VISIBLE : View.GONE);
         canvasView.setVisibility(idx == 2 ? View.VISIBLE : View.GONE);

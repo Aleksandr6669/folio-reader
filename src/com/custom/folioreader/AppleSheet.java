@@ -218,6 +218,19 @@ public class AppleSheet {
                 .start();
     }
 
+    public void showImmediate() {
+        parentRoot.addView(overlay, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        overlay.setAlpha(1f);
+        sheetCard.setTranslationY(0f);
+    }
+
+    public void dismissImmediate() {
+        if (dismissed) return;
+        dismissed = true;
+        parentRoot.removeView(overlay);
+    }
+
     /** Ultra-fast 3-pass box blur (takes <2ms on small bitmaps, works on all Android versions). */
     public static android.graphics.Bitmap fastBlur(android.graphics.Bitmap src, int radius) {
         if (src == null || src.isRecycled() || radius < 1) return src;
