@@ -806,13 +806,6 @@ public class MainActivity extends Activity {
         back.setOnClickListener(v -> { voiceReader.stop(); showScreen(0); });
         bookTopRow.addView(back);
 
-        Button editBookBtn = makeBtn(tr("✎ Редактировать", "✎ Edit"), Color.WHITE, Color.parseColor("#0E0F12"));
-        LinearLayout.LayoutParams ebLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        ebLp.rightMargin = dp(8);
-        editBookBtn.setLayoutParams(ebLp);
-        editBookBtn.setOnClickListener(v -> { voiceReader.stop(); openBookPageForEdit(); });
-        bookTopRow.addView(editBookBtn);
-
         Button tocBtn = makeBtn(tr("▤ Главы", "▤ Chapters"), Color.parseColor("#22252C"), Color.WHITE);
         LinearLayout.LayoutParams tcLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         tcLp.rightMargin = dp(8);
@@ -836,6 +829,13 @@ public class MainActivity extends Activity {
         bmBtn.setLayoutParams(bmLp);
         bmBtn.setOnClickListener(v -> showBookmarksDialog());
         bookTopRow.addView(bmBtn);
+
+        Button editBookBtn = makeBtn(tr("✎ Редактировать", "✎ Edit"), Color.parseColor("#22252C"), Color.WHITE);
+        LinearLayout.LayoutParams ebLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ebLp.rightMargin = dp(8);
+        editBookBtn.setLayoutParams(ebLp);
+        editBookBtn.setOnClickListener(v -> { voiceReader.stop(); openBookPageForEdit(); });
+        bookTopRow.addView(editBookBtn);
 
         Button settingsBtn = makeBtn(tr("⚙ Настройки", "⚙ Settings"), Color.parseColor("#22252C"), Color.WHITE);
         settingsBtn.setOnClickListener(v -> showBookSettingsDialog());
