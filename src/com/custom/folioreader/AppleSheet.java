@@ -183,7 +183,7 @@ public class AppleSheet {
 
         View indicator = new View(ctx);
         GradientDrawable indBg = new GradientDrawable();
-        indBg.setColor(beigeTheme ? Color.parseColor("#2B2318") : Color.WHITE);
+        indBg.setColor(beigeTheme ? Color.parseColor("#A68665") : Color.WHITE);
         indBg.setCornerRadius(dp(9));
         indicator.setBackground(indBg);
         container.addView(indicator, new FrameLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT));

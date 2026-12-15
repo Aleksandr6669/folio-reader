@@ -341,8 +341,8 @@ public class MainActivity extends Activity {
                 {"image", tr("Фото", "Photos")}
         };
         List<Button> filterBtns = new ArrayList<>();
-        int fActBg = appBeige ? Color.parseColor("#2B2318") : Color.WHITE;
-        int fActTxt = appBeige ? Color.parseColor("#F8F3E6") : Color.parseColor("#111216");
+        int fActBg = appBeige ? Color.parseColor("#A68665") : Color.WHITE;
+        int fActTxt = appBeige ? Color.parseColor("#FFFDF8") : Color.parseColor("#111216");
         int fInactBg = appBeige ? Color.parseColor("#E4D8C3") : Color.parseColor("#1E2028");
         int fInactTxt = appBeige ? Color.parseColor("#5C4D3C") : Color.parseColor("#D1D5DB");
         for (String[] fd : fDefs) {
@@ -1344,8 +1344,8 @@ public class MainActivity extends Activity {
     private void showLangPickerSheet(String title, String prefKey, boolean isVoice, java.util.function.Consumer<String> onPicked) {
         AppleSheet sheet = new AppleSheet(root, title);
         String cur = prefs.getString(prefKey, "auto");
-        int actBg = appBeige ? Color.parseColor("#2B2318") : Color.WHITE;
-        int actTxt = appBeige ? Color.parseColor("#F8F3E6") : Color.parseColor("#0E0F12");
+        int actBg = appBeige ? Color.parseColor("#A68665") : Color.WHITE;
+        int actTxt = appBeige ? Color.parseColor("#FFFDF8") : Color.parseColor("#0E0F12");
         int inactBg = appBeige ? Color.parseColor("#E7DAC5") : Color.parseColor("#22252C");
         int inactTxt = appBeige ? Color.parseColor("#2B2318") : Color.WHITE;
         for (int i = 0; i < SUPPORTED_LANGS.length; i += 2) {
@@ -2680,8 +2680,8 @@ public class MainActivity extends Activity {
 
         final DocItem openTarget = targetItem;
         Button openBtn = makeBtn(tr("Открыть", "Open"),
-                appBeige ? Color.parseColor("#2B2318") : Color.WHITE,
-                appBeige ? Color.parseColor("#F8F3E6") : Color.parseColor("#0E0F12"));
+                appBeige ? Color.parseColor("#A68665") : Color.WHITE,
+                appBeige ? Color.parseColor("#FFFDF8") : Color.parseColor("#0E0F12"));
         openBtn.setPadding(dp(16), dp(12), dp(16), dp(12));
         LinearLayout.LayoutParams oLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         oLp.rightMargin = dp(10);
