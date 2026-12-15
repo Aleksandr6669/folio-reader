@@ -348,15 +348,8 @@ public class VoiceReader {
                     prefetched++;
                 }
 
-                MediaPlayer prepped = null;
-                File preppedFile = null;
-
                 for (int i = 0; i < activeSpans.size(); i++) {
-                    if (mySession != sessionId || !playing) {
-                        if (prepped != null) try { prepped.release(); } catch (Exception ignored) {}
-                        if (preppedFile != null) preppedFile.delete();
-                        return;
-                    }
+                    if (mySession != sessionId || !playing) return;
                     while (prefetched < Math.min(i + 4, texts.size())) {
                         final String cText = texts.get(prefetched);
                         futures.add(prefetchPool.submit(() -> downloadOnlineTts(cText, lang)));
@@ -364,87 +357,26 @@ public class VoiceReader {
                     }
                     final int sIdx = activeSpans.get(i)[0];
                     final int eIdx = activeSpans.get(i)[1];
-
-                    MediaPlayer curPlayer = prepped;
-                    File curFile = preppedFile;
-                    prepped = null;
-                    preppedFile = null;
-
-                    if (curPlayer == null) {
-                        curFile = futures.get(i).get();
-                        if (mySession != sessionId || !playing) {
-                            if (curFile != null) curFile.delete();
-                            return;
-                        }
-                        if (curFile == null) {
-                            synchronized (mediaLock) {
-                                if (mySession == sessionId && playing) {
-                                    speakDevice(cleanForSpeech(rawText.substring(sIdx)), lang, mySession);
-                                }
+                    File mp3 = futures.get(i).get();
+                    if (mySession != sessionId || !playing) {
+                        if (mp3 != null) mp3.delete();
+                        return;
+                    }
+                    if (mp3 == null) {
+                        synchronized (mediaLock) {
+                            if (mySession == sessionId && playing) {
+                                speakDevice(cleanForSpeech(rawText.substring(sIdx)), lang, mySession);
                             }
-                            return;
                         }
-                        curPlayer = preparePlayer(curFile);
-                    }
-                    if (curPlayer == null) {
-                        if (curFile != null) curFile.delete();
-                        continue;
-                    }
-
-                    // Start current player immediately!
-                    final Object doneLock = new Object();
-                    final boolean[] done = {false};
-                    curPlayer.setOnCompletionListener(mp -> {
-                        synchronized (doneLock) { done[0] = true; doneLock.notifyAll(); }
-                    });
-                    curPlayer.setOnErrorListener((mp, w, ex) -> {
-                        synchronized (doneLock) { done[0] = true; doneLock.notifyAll(); }
-                        return true;
-                    });
-                    synchronized (mediaLock) {
-                        if (mySession != sessionId || !playing) {
-                            try { curPlayer.release(); } catch (Exception ignored) {}
-                            if (curFile != null) curFile.delete();
-                            return;
-                        }
-                        if (mediaPlayer != null) {
-                            try { mediaPlayer.release(); } catch (Exception ignored) {}
-                        }
-                        mediaPlayer = curPlayer;
-                        curPlayer.start();
+                        return;
                     }
                     mainHandler.post(() -> {
                         if (mySession == sessionId && playing && listener != null) {
                             listener.onHighlightRange(sIdx, eIdx);
                         }
                     });
-
-                    // While curPlayer is playing, pre-prepare NEXT player in background (ping-pong!)
-                    if (i + 1 < activeSpans.size()) {
-                        try {
-                            File nf = futures.get(i + 1).get();
-                            if (nf != null && mySession == sessionId && playing) {
-                                MediaPlayer nmp = preparePlayer(nf);
-                                if (nmp != null) {
-                                    prepped = nmp;
-                                    preppedFile = nf;
-                                    synchronized (mediaLock) { nextMediaPlayer = nmp; }
-                                } else {
-                                    nf.delete();
-                                }
-                            }
-                        } catch (Exception ignored) {}
-                    }
-
-                    // Always wait for curPlayer to finish completely (zero overlapping voices!)
-                    synchronized (doneLock) {
-                        while (!done[0] && mySession == sessionId && playing) {
-                            try { doneLock.wait(25); } catch (InterruptedException ignored) { break; }
-                        }
-                    }
-                    if (curFile != null) curFile.delete();
-
-                    // Configurable pause after completion: 0=Seamless (0ms), 1=Short (120ms), 2=Normal (300ms)
+                    playFileSync(mp3, mySession);
+                    mp3.delete();
                     if (i + 1 < activeSpans.size() && mySession == sessionId && playing) {
                         int pauseMs = (pauseMode == 0) ? 0 : (pauseMode == 1 ? 120 : 300);
                         if (pauseMs > 0) {

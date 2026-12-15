@@ -291,40 +291,6 @@ public class MainActivity extends Activity {
         title.setTypeface(Typeface.SERIF, Typeface.BOLD);
         header.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        Button addBtn = makeBtn("+", Color.parseColor("#F5F5F7"), Color.parseColor("#111216"));
-        addBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f);
-        addBtn.setPadding(dp(16), dp(5), dp(16), dp(5));
-        LinearLayout.LayoutParams addLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        addLp.rightMargin = dp(8);
-        addBtn.setLayoutParams(addLp);
-        addBtn.setOnClickListener(v -> {
-            AppleSheet sheet = new AppleSheet(root, tr("Добавить", "Add"));
-            sheet.addActionRow(tr("Добавить файл / книгу", "Add File / Book"), Color.WHITE, () -> {
-                sheet.dismiss();
-                Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-                i.addCategory(Intent.CATEGORY_OPENABLE);
-                i.setType("*/*");
-                i.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{
-                        "application/epub+zip",
-                        "application/pdf",
-                        "text/plain",
-                        "application/x-fictionbook+xml",
-                        "application/octet-stream",
-                        "image/*"
-                });
-                i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
-                startActivityForResult(i, REQ_OPEN_FILE);
-            });
-            sheet.addActionRow(tr("Создать книгу из фото", "Create Book from Photos"), Color.WHITE, () -> {
-                sheet.dismiss();
-                pendingBookPhotos.clear();
-                showPhotoBookBuilderSheet();
-            });
-            sheet.addActionRow(tr("Отмена", "Cancel"), Color.parseColor("#FF453A"), sheet::dismiss);
-            sheet.show();
-        });
-        header.addView(addBtn);
-
         Button libSetBtn = makeBtn("⚙", Color.parseColor("#22252C"), Color.WHITE);
         libSetBtn.setOnClickListener(v -> showBookSettingsDialog());
         header.addView(libSetBtn);
@@ -394,16 +360,58 @@ public class MainActivity extends Activity {
             sheet.show();
             return true;
         });
-        libraryView.addView(libGrid, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        FrameLayout libBody = new FrameLayout(this);
+        libBody.addView(libGrid, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         emptyView = new TextView(this);
-        emptyView.setText("Библиотека пуста\nНажмите «+ Открыть файл», чтобы добавить книгу, PDF или фото");
+        emptyView.setText(tr("Библиотека пуста\nНажмите «+ Добавить», чтобы добавить книгу, PDF или фото",
+                "Library is empty\nTap «+ Add» to add a book, PDF or photo"));
         emptyView.setTextColor(Color.parseColor("#8E8E93"));
         emptyView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f);
         emptyView.setGravity(Gravity.CENTER);
         emptyView.setPadding(dp(32), dp(64), dp(32), dp(64));
         emptyView.setVisibility(View.GONE);
-        libraryView.addView(emptyView);
+        libBody.addView(emptyView, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        Button fabAdd = makeBtn(tr("+ Добавить", "+ Add"), Color.parseColor("#F5F5F7"), Color.parseColor("#111216"));
+        fabAdd.setBackground(pillBg(Color.parseColor("#F5F5F7"), 28, Color.argb(40, 0, 0, 0)));
+        fabAdd.setPadding(dp(20), dp(13), dp(22), dp(13));
+        fabAdd.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
+        fabAdd.setElevation(dp(10));
+        fabAdd.setOnClickListener(v -> {
+            AppleSheet sheet = new AppleSheet(root, tr("Добавить", "Add"));
+            sheet.addActionRow(tr("Добавить файл / книгу", "Add File / Book"), Color.WHITE, () -> {
+                sheet.dismiss();
+                Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                i.addCategory(Intent.CATEGORY_OPENABLE);
+                i.setType("*/*");
+                i.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{
+                        "application/epub+zip",
+                        "application/pdf",
+                        "text/plain",
+                        "application/x-fictionbook+xml",
+                        "application/octet-stream",
+                        "image/*"
+                });
+                i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+                startActivityForResult(i, REQ_OPEN_FILE);
+            });
+            sheet.addActionRow(tr("Создать книгу из фото", "Create Book from Photos"), Color.WHITE, () -> {
+                sheet.dismiss();
+                pendingBookPhotos.clear();
+                showPhotoBookBuilderSheet();
+            });
+            sheet.addActionRow(tr("Отмена", "Cancel"), Color.parseColor("#FF453A"), sheet::dismiss);
+            sheet.show();
+        });
+        FrameLayout.LayoutParams fabLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.START);
+        fabLp.setMargins(dp(20), 0, 0, dp(22));
+        libBody.addView(fabAdd, fabLp);
+
+        libraryView.addView(libBody, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
     }
 
     private File thumbDir() { File d = new File(getCacheDir(), "thumbs"); if (!d.exists()) d.mkdirs(); return d; }
@@ -1729,11 +1737,12 @@ public class MainActivity extends Activity {
         libraryView.setVisibility(idx == 0 ? View.VISIBLE : View.GONE);
         bookView.setVisibility(idx == 1 ? View.VISIBLE : View.GONE);
         canvasView.setVisibility(idx == 2 ? View.VISIBLE : View.GONE);
-        applyFullscreen(idx != 0);
-        if (idx == 1) {
+        applyImmersiveFullscreen();
+        if (idx == 0 || idx == 1) {
             bookTopBar.setVisibility(View.GONE);
             bookBotBar.setVisibility(View.GONE);
-        } else if (idx == 2) {
+        }
+        if (idx == 2) {
             canvasHudVisible = false;
             setCanvasEditMode(false);
         }
