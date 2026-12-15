@@ -56,6 +56,7 @@ public class MainActivity extends Activity {
 
     private FrameLayout root;
     private LinearLayout libraryView, libFiltersRow;
+    private View libFilterIndicator;
     private FrameLayout bookView;
     private FrameLayout canvasView;
 
@@ -333,11 +334,17 @@ public class MainActivity extends Activity {
         // Filter pills
         HorizontalScrollView filterScroll = new HorizontalScrollView(this);
         filterScroll.setHorizontalScrollBarEnabled(false);
+        FrameLayout filterWrap = new FrameLayout(this);
+        filterWrap.setPadding(dp(24), dp(2), dp(24), dp(12));
+        libFilterIndicator = new View(this);
+        filterWrap.addView(libFilterIndicator, new FrameLayout.LayoutParams(0, 0));
+
         libFiltersRow = new LinearLayout(this);
         libFiltersRow.setOrientation(LinearLayout.HORIZONTAL);
-        libFiltersRow.setPadding(dp(24), dp(2), dp(24), dp(12));
+        filterWrap.addView(libFiltersRow, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         rebuildFilterPills();
-        filterScroll.addView(libFiltersRow);
+        filterScroll.addView(filterWrap);
         libraryView.addView(filterScroll);
 
         // Responsive Apple Books Cover Grid (2 cols on phone, 4-5 cols on tablet)
@@ -1932,6 +1939,7 @@ public class MainActivity extends Activity {
     }
 
     private void showScreen(int idx) {
+        int prev = currentScreen;
         currentScreen = idx;
         libraryView.setVisibility(idx == 0 ? View.VISIBLE : View.GONE);
         bookView.setVisibility(idx == 1 ? View.VISIBLE : View.GONE);
@@ -1944,6 +1952,20 @@ public class MainActivity extends Activity {
         if (idx == 2) {
             canvasHudVisible = false;
             setCanvasEditMode(false);
+        }
+        if (prev == 0 && (idx == 1 || idx == 2)) {
+            View target = (idx == 1) ? bookView : canvasView;
+            target.animate().cancel();
+            target.setScaleX(0.88f);
+            target.setScaleY(0.88f);
+            target.setAlpha(0f);
+            target.animate()
+                    .scaleX(1f)
+                    .scaleY(1f)
+                    .alpha(1f)
+                    .setDuration(260)
+                    .setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f))
+                    .start();
         }
     }
 
@@ -1992,6 +2014,10 @@ public class MainActivity extends Activity {
         int fInactBg = appBeige ? Color.parseColor("#E4D8C3") : Color.parseColor("#1E2028");
         int fInactTxt = appBeige ? Color.parseColor("#5C4D3C") : Color.parseColor("#D1D5DB");
 
+        if (libFilterIndicator != null) {
+            libFilterIndicator.setBackground(pillBg(fActBg, 20, 0));
+        }
+
         List<String[]> defs = new ArrayList<>();
         defs.add(new String[]{"all", tr("Все", "All")});
         defs.add(new String[]{"book", tr("Книги", "Books")});
@@ -2001,20 +2027,33 @@ public class MainActivity extends Activity {
             defs.add(new String[]{"cat:" + cat, cat});
         }
 
+        List<Button> allPills = new ArrayList<>();
+        final Button[] activePillRef = {null};
         for (String[] fd : defs) {
             final String key = fd[0];
             final String label = fd[1];
             boolean active = key.equals(libFilter);
-            Button fb = makeBtn(label, active ? fActBg : fInactBg, active ? fActTxt : fInactTxt);
-            fb.setBackground(pillBg(active ? fActBg : fInactBg, 20, 0));
+            Button fb = makeBtn(label, Color.TRANSPARENT, active ? fActTxt : fInactTxt);
+            fb.setBackground(active ? null : pillBg(fInactBg, 20, 0));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             lp.rightMargin = dp(8);
             fb.setLayoutParams(lp);
+            if (active) activePillRef[0] = fb;
             fb.setOnClickListener(v -> {
+                if (key.equals(libFilter)) return;
                 libFilter = key;
-                rebuildFilterPills();
+                for (Button x : allPills) {
+                    boolean isAct = (x == fb);
+                    x.setBackground(isAct ? null : pillBg(fInactBg, 20, 0));
+                    x.setTextColor(isAct ? fActTxt : fInactTxt);
+                }
+                animateFilterIndicatorTo(fb, true);
                 refreshLibrary();
+                if (libGrid != null) {
+                    libGrid.setAlpha(0.35f);
+                    libGrid.animate().alpha(1f).setDuration(180).start();
+                }
             });
             if (key.startsWith("cat:")) {
                 fb.setOnLongClickListener(v -> {
@@ -2034,6 +2073,7 @@ public class MainActivity extends Activity {
                     return true;
                 });
             }
+            allPills.add(fb);
             libFiltersRow.addView(fb);
         }
 
@@ -2042,6 +2082,44 @@ public class MainActivity extends Activity {
         addCatBtn.setBackground(pillBg(fInactBg, 20, appBeige ? Color.argb(40, 43, 35, 24) : Color.argb(35, 255, 255, 255)));
         addCatBtn.setOnClickListener(v -> showAddCategorySheet(null));
         libFiltersRow.addView(addCatBtn);
+
+        if (activePillRef[0] != null) {
+            final Button target = activePillRef[0];
+            target.post(() -> animateFilterIndicatorTo(target, false));
+        }
+    }
+
+    private void animateFilterIndicatorTo(View target, boolean animate) {
+        if (libFilterIndicator == null || target == null) return;
+        int targetW = target.getWidth();
+        int targetH = target.getHeight();
+        float targetX = target.getLeft();
+        if (targetW <= 0 || targetH <= 0) return;
+
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) libFilterIndicator.getLayoutParams();
+        if (!animate || lp.width <= 0) {
+            lp.width = targetW;
+            lp.height = targetH;
+            libFilterIndicator.setLayoutParams(lp);
+            libFilterIndicator.setTranslationX(targetX);
+            return;
+        }
+        int startW = lp.width;
+        android.animation.ValueAnimator wa = android.animation.ValueAnimator.ofInt(startW, targetW);
+        wa.setDuration(220);
+        wa.setInterpolator(new android.view.animation.DecelerateInterpolator(1.5f));
+        wa.addUpdateListener(a -> {
+            FrameLayout.LayoutParams cur = (FrameLayout.LayoutParams) libFilterIndicator.getLayoutParams();
+            cur.width = (Integer) a.getAnimatedValue();
+            cur.height = targetH;
+            libFilterIndicator.setLayoutParams(cur);
+        });
+        wa.start();
+        libFilterIndicator.animate()
+                .translationX(targetX)
+                .setDuration(220)
+                .setInterpolator(new android.view.animation.DecelerateInterpolator(1.5f))
+                .start();
     }
 
     private void showAddCategorySheet(DocItem assignToItem) {
