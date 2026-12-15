@@ -20,7 +20,7 @@ import android.os.IBinder;
  * and Prev / Stop / Next controls.
  */
 public class VoiceService extends Service {
-    public static final String CHANNEL_ID = "folio_voice_channel";
+    public static final String CHANNEL_ID = "folio_voice_media_v2";
     public static final int NOTIF_ID = 4041;
 
     public static final String ACTION_START = "com.custom.folioreader.VOICE_START";
@@ -74,6 +74,7 @@ public class VoiceService extends Service {
         super.onCreate();
         try {
             mediaSession = new MediaSession(this, "FolioReaderVoice");
+            mediaSession.setFlags(MediaSession.FLAG_HANDLES_MEDIA_BUTTONS | MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS);
             mediaSession.setCallback(new MediaSession.Callback() {
                 @Override public void onSkipToPrevious() { if (callback != null) callback.onNotifPrev(); }
                 @Override public void onSkipToNext() { if (callback != null) callback.onNotifNext(); }
@@ -133,7 +134,8 @@ public class VoiceService extends Service {
         try {
             MediaMetadata.Builder mb = new MediaMetadata.Builder()
                     .putString(MediaMetadata.METADATA_KEY_TITLE, curTitle)
-                    .putString(MediaMetadata.METADATA_KEY_ARTIST, curSubtitle.isEmpty() ? "Folio Reader" : curSubtitle);
+                    .putString(MediaMetadata.METADATA_KEY_ARTIST, curSubtitle.isEmpty() ? "Folio Reader" : curSubtitle)
+                    .putLong(MediaMetadata.METADATA_KEY_DURATION, -1L);
             if (curCover != null && !curCover.isRecycled()) {
                 mb.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, curCover);
                 mb.putBitmap(MediaMetadata.METADATA_KEY_ART, curCover);
@@ -146,7 +148,7 @@ public class VoiceService extends Service {
                             | PlaybackState.ACTION_PAUSE
                             | PlaybackState.ACTION_SKIP_TO_NEXT)
                     .setState(curPlaying ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_STOPPED,
-                            PlaybackState.PLAYBACK_POSITION_UNKNOWN, 1.0f);
+                            PlaybackState.PLAYBACK_POSITION_UNKNOWN, 0f);
             mediaSession.setPlaybackState(pb.build());
         } catch (Exception ignored) {}
     }
@@ -156,8 +158,10 @@ public class VoiceService extends Service {
             NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
             if (nm != null && nm.getNotificationChannel(CHANNEL_ID) == null) {
                 NotificationChannel ch = new NotificationChannel(
-                        CHANNEL_ID, "Folio Reader Voice", NotificationManager.IMPORTANCE_LOW);
+                        CHANNEL_ID, "Folio Reader Voice", NotificationManager.IMPORTANCE_DEFAULT);
                 ch.setSound(null, null);
+                ch.enableVibration(false);
+                ch.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
                 nm.createNotificationChannel(ch);
             }
         }
@@ -191,6 +195,8 @@ public class VoiceService extends Service {
                 .setContentText(curSubtitle.isEmpty() ? "Чтение..." : curSubtitle)
                 .setContentIntent(contentPi)
                 .setOngoing(true)
+                .setShowWhen(false)
+                .setCategory(Notification.CATEGORY_TRANSPORT)
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
                 .setStyle(style)
                 .addAction(android.R.drawable.ic_media_previous, "Назад", actionPi(ACTION_PREV, 1))
