@@ -214,8 +214,18 @@ public class AnnotateView extends View {
     }
     public float getZoom() { return zoom; }
 
+    private Bitmap blurredBg;
+
     public void setPageBitmaps(Bitmap bg, Bitmap existingOverlay) {
         this.bgBitmap = bg;
+        this.blurredBg = null;
+        if (bg != null && !bg.isRecycled()) {
+            try {
+                Bitmap tiny = Bitmap.createScaledBitmap(bg, 48, 48, true);
+                this.blurredBg = AppleSheet.fastBlur(tiny, 5);
+                if (tiny != this.blurredBg) tiny.recycle();
+            } catch (Exception ignored) {}
+        }
         items.clear();
         selectItem(null, false);
         clearHistory();
@@ -406,7 +416,18 @@ public class AnnotateView extends View {
         }
     }
 
+    private void drawFrostedBackdrop(Canvas canvas, Bitmap blurBmp) {
+        int w = getWidth(), h = getHeight();
+        if (blurBmp != null && !blurBmp.isRecycled()) {
+            canvas.drawBitmap(blurBmp, null, new RectF(0, 0, w, h), bmpPaint);
+            canvas.drawColor(Color.argb(95, 10, 12, 18));
+        } else {
+            canvas.drawColor(Color.parseColor("#111216"));
+        }
+    }
+
     private void drawCurrentComposite(Canvas canvas) {
+        drawFrostedBackdrop(canvas, blurredBg);
         canvas.drawBitmap(bgBitmap, null, dstRect, bmpPaint);
         if (overlayBitmap != null) {
             canvas.drawBitmap(overlayBitmap, null, dstRect, bmpPaint);
@@ -433,12 +454,12 @@ public class AnnotateView extends View {
             int paperBack = Color.parseColor("#E8E6E1");
             if (dragDir > 0) {
                 curlHelper.drawCurl(canvas, w, h, 1, dragOffset, curTouchY, paperBack,
-                        c -> { c.drawColor(Color.parseColor("#111216")); c.drawBitmap(adjacentBitmap, null, adjRect, bmpPaint); },
-                        c -> { c.drawColor(Color.parseColor("#111216")); drawCurrentComposite(c); });
+                        c -> { drawFrostedBackdrop(c, blurredBg); c.drawBitmap(adjacentBitmap, null, adjRect, bmpPaint); },
+                        c -> drawCurrentComposite(c));
             } else {
                 curlHelper.drawCurl(canvas, w, h, -1, dragOffset, curTouchY, paperBack,
-                        c -> { c.drawColor(Color.parseColor("#111216")); drawCurrentComposite(c); },
-                        c -> { c.drawColor(Color.parseColor("#111216")); c.drawBitmap(adjacentBitmap, null, adjRect, bmpPaint); });
+                        c -> drawCurrentComposite(c),
+                        c -> { drawFrostedBackdrop(c, blurredBg); c.drawBitmap(adjacentBitmap, null, adjRect, bmpPaint); });
             }
             return;
         }

@@ -737,17 +737,17 @@ public class MainActivity extends Activity {
     }
 
     private void showTextActionSheet(String word, String sentence, String paragraph) {
-        final String[] activeText = {word};
-        AppleSheet sheet = new AppleSheet(root, tr("Выделенный текст", "Selected Text"));
+        final String selectedSent = (sentence != null && !sentence.trim().isEmpty()) ? sentence.trim() : word;
+        AppleSheet sheet = new AppleSheet(root, tr("Выделенное предложение", "Selected Sentence"));
 
         TextView preview = new TextView(this);
-        preview.setText(word);
+        preview.setText(selectedSent);
         preview.setTextColor(Color.WHITE);
         preview.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
-        preview.setMaxLines(5);
+        preview.setMaxLines(6);
         preview.setEllipsize(android.text.TextUtils.TruncateAt.END);
         preview.setPadding(dp(12), dp(10), dp(12), dp(10));
-        preview.setBackground(pillBg(Color.parseColor("#181A22"), 12, Color.argb(28, 255, 255, 255)));
+        preview.setBackground(pillBg(Color.argb(170, 24, 26, 34), 12, Color.argb(38, 255, 255, 255)));
         LinearLayout.LayoutParams pLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         pLp.bottomMargin = dp(10);
         sheet.getContent().addView(preview, pLp);
@@ -756,20 +756,13 @@ public class MainActivity extends Activity {
         transResult.setTextColor(Color.parseColor("#93C5FD"));
         transResult.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
         transResult.setPadding(dp(12), dp(10), dp(12), dp(10));
-        transResult.setBackground(pillBg(Color.parseColor("#181A22"), 12, Color.argb(40, 147, 197, 253)));
+        transResult.setBackground(pillBg(Color.argb(170, 24, 26, 34), 12, Color.argb(55, 147, 197, 253)));
         transResult.setVisibility(View.GONE);
         LinearLayout.LayoutParams trLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         trLp.bottomMargin = dp(10);
         sheet.getContent().addView(transResult, trLp);
 
-        sheet.addSegmented(
-                new String[]{tr("Слово", "Word"), tr("Абзац", "Paragraph")},
-                0,
-                idx -> {
-                    activeText[0] = (idx == 0) ? word : paragraph;
-                    preview.setText(activeText[0]);
-                    transResult.setVisibility(View.GONE);
-                });
+        final String[] activeText = {selectedSent};
 
         sheet.addActionRow(tr("Перевести", "Translate"), Color.WHITE, () -> {
             String q = activeText[0];
