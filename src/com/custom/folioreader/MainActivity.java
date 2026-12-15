@@ -881,8 +881,8 @@ public class MainActivity extends Activity {
                 int sw = sourceView.getWidth(), sh = sourceView.getHeight();
                 int bw = bar.getWidth(), bh = bar.getHeight();
                 if (sw < 40 || sh < 40 || bw < 20 || bh < 10) return;
-                int tw = Math.max(64, sw / 6);
-                int th = Math.max(64, sh / 6);
+                int tw = Math.max(96, sw / 3);
+                int th = Math.max(96, sh / 3);
                 Bitmap snap = Bitmap.createBitmap(tw, th, Bitmap.Config.ARGB_8888);
                 Canvas sc = new Canvas(snap);
                 sc.scale((float) tw / sw, (float) th / sh);
@@ -891,7 +891,7 @@ public class MainActivity extends Activity {
                 int cropY = isTop ? 0 : Math.max(0, th - cropH);
                 Bitmap strip = Bitmap.createBitmap(snap, 0, cropY, tw, cropH);
                 snap.recycle();
-                Bitmap blurred = AppleSheet.fastBlur(strip, 2);
+                Bitmap blurred = AppleSheet.fastBlur(strip, 1);
                 strip.recycle();
                 if (blurred != null) {
                     Bitmap glass = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888);
@@ -899,7 +899,7 @@ public class MainActivity extends Activity {
                     Paint bp = new Paint(Paint.FILTER_BITMAP_FLAG);
                     gc.drawBitmap(blurred, null, new Rect(0, 0, bw, bh), bp);
                     blurred.recycle();
-                    gc.drawColor(Color.argb(198, 6, 7, 10));
+                    gc.drawColor(Color.argb(185, 0, 0, 0));
                     Paint line = new Paint();
                     line.setColor(Color.argb(50, 255, 255, 255));
                     line.setStrokeWidth(dp(1));
@@ -935,9 +935,11 @@ public class MainActivity extends Activity {
     }
 
     private void showBookmarksDialog() {
-        if (currentDocId == null || bookPageView == null) return;
-        int curCh = currentChapterIdx;
-        int curPg = bookPageView.getCurrentPage();
+        if (currentDocId == null) return;
+        final boolean isBook = "book".equals(currentKind);
+        final boolean isPdf = "pdf".equals(currentKind);
+        final int curCh = isBook ? currentChapterIdx : 0;
+        final int curPg = isBook ? (bookPageView != null ? bookPageView.getCurrentPage() : 0) : (isPdf ? pdfPageIdx : 0);
         JSONArray arr = getBookmarks();
         boolean already = isPageBookmarked(curCh, curPg);
 
@@ -950,7 +952,8 @@ public class MainActivity extends Activity {
                     if (o != null && !(o.optInt("ch", -1) == curCh && o.optInt("pg", -1) == curPg)) next.put(o);
                 }
                 saveBookmarks(next);
-                bookPageView.setBookmarked(false);
+                if (isBook && bookPageView != null) bookPageView.setBookmarked(false);
+                else if (annotateView != null) annotateView.setBookmarked(false);
                 sheet.dismiss();
             });
         } else if (arr.length() < 10) {
@@ -961,7 +964,8 @@ public class MainActivity extends Activity {
                     o.put("pg", curPg);
                     arr.put(o);
                     saveBookmarks(arr);
-                    bookPageView.setBookmarked(true);
+                    if (isBook && bookPageView != null) bookPageView.setBookmarked(true);
+                    else if (annotateView != null) annotateView.setBookmarked(true);
                 } catch (Exception ignored) {}
                 sheet.dismiss();
             });
@@ -974,12 +978,20 @@ public class MainActivity extends Activity {
                 if (o == null) continue;
                 final int bCh = o.optInt("ch", 0);
                 final int bPg = o.optInt("pg", 0);
-                String label = "⚑ " + tr("Закладка ", "Bookmark ") + (i + 1)
-                        + "  ·  " + tr("Гл. ", "Ch. ") + (bCh + 1) + ", " + tr("Стр. ", "P. ") + (bPg + 1);
+                String loc = isBook
+                        ? (tr("Гл. ", "Ch. ") + (bCh + 1) + ", " + tr("Стр. ", "P. ") + (bPg + 1))
+                        : (tr("Стр. ", "P. ") + (bPg + 1));
+                String label = "⚑ " + tr("Закладка ", "Bookmark ") + (i + 1) + "  ·  " + loc;
                 boolean isHere = (bCh == curCh && bPg == curPg);
                 sheet.addActionRow(label, isHere ? Color.parseColor("#FF453A") : Color.WHITE, () -> {
-                    currentChapterIdx = bCh;
-                    loadCurrentChapter(bPg);
+                    if (isBook) {
+                        currentChapterIdx = bCh;
+                        loadCurrentChapter(bPg);
+                    } else if (isPdf && pdfRenderer != null && bPg >= 0 && bPg < pdfRenderer.getPageCount()) {
+                        saveCurrentOverlay();
+                        pdfPageIdx = bPg;
+                        renderCurrentPdfPage();
+                    }
                     sheet.dismiss();
                 });
             }
@@ -1232,9 +1244,6 @@ public class MainActivity extends Activity {
                 if ("pdf".equals(currentKind) && pdfRenderer != null) {
                     int n = pdfPageIdx + dir;
                     return n >= 0 && n < pdfRenderer.getPageCount();
-                } else if ("image".equals(currentKind) && !imageDocs.isEmpty()) {
-                    int n = imageIdx + dir;
-                    return n >= 0 && n < imageDocs.size();
                 }
                 return false;
             }
@@ -1245,7 +1254,6 @@ public class MainActivity extends Activity {
             @Override
             public void onFlipCompleted(int dir) {
                 if ("pdf".equals(currentKind)) stepPdf(dir);
-                else if ("image".equals(currentKind)) stepImage(dir);
             }
         });
         canvasView.addView(annotateView, new FrameLayout.LayoutParams(
@@ -1287,6 +1295,13 @@ public class MainActivity extends Activity {
         editBtn.setLayoutParams(editLp);
         editBtn.setOnClickListener(v -> setCanvasEditMode(true));
         readTopRow.addView(editBtn);
+
+        Button cBmBtn = makeBtn(tr("⚑ Закладки", "⚑ Bookmarks"), Color.parseColor("#22252C"), Color.parseColor("#FF453A"));
+        LinearLayout.LayoutParams cbmLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        cbmLp.rightMargin = dp(8);
+        cBmBtn.setLayoutParams(cbmLp);
+        cBmBtn.setOnClickListener(v -> showBookmarksDialog());
+        readTopRow.addView(cBmBtn);
 
         Button saveReadBtn = makeBtn(tr("↓ Сохранить", "↓ Save"), Color.parseColor("#22252C"), Color.WHITE);
         saveReadBtn.setOnClickListener(v -> showSaveDialog());
@@ -1640,8 +1655,7 @@ public class MainActivity extends Activity {
         canvasBotDock.setVisibility(edit ? View.VISIBLE : View.GONE);
         boolean showTop = !edit && canvasHudVisible;
         canvasTopPill.setVisibility(showTop ? View.VISIBLE : View.GONE);
-        boolean multiPage = ("pdf".equals(currentKind) && pdfRenderer != null && pdfRenderer.getPageCount() > 1)
-                || ("image".equals(currentKind) && imageDocs.size() > 1);
+        boolean multiPage = ("pdf".equals(currentKind) && pdfRenderer != null && pdfRenderer.getPageCount() > 1);
         boolean showBot = !edit && canvasHudVisible && multiPage;
         canvasReadBotPill.setVisibility(showBot ? View.VISIBLE : View.GONE);
         if (edit) {
@@ -1890,7 +1904,8 @@ public class MainActivity extends Activity {
         currentName = item.name;
         currentKind = "image";
         canvasTitleTxt.setText(item.name);
-        pdfPageLbl.setText((targetIdx + 1) + " / " + imageDocs.size());
+        pdfPageLbl.setText("1 / 1");
+        annotateView.setBookmarked(isPageBookmarked(0, 0));
 
         Bitmap cached;
         synchronized (imgPreviewCache) {
@@ -2046,6 +2061,7 @@ public class MainActivity extends Activity {
         final int seq = ++pdfRenderSeq;
         prefs.edit().putInt("pdf_" + docId, targetIdx).apply();
         pdfPageLbl.setText((targetIdx + 1) + " / " + pdfRenderer.getPageCount());
+        annotateView.setBookmarked(isPageBookmarked(0, targetIdx));
 
         // 1. If already in RAM cache -> show immediately (0ms, zero stutter!)
         Bitmap cached;
@@ -2369,12 +2385,7 @@ public class MainActivity extends Activity {
                         prefs.edit().putString("title_" + docId, metaTitle).apply();
                     }
                 }
-                runOnUiThread(() -> {
-                    refreshLibrary();
-                    for (DocItem it : visibleDocs) {
-                        if (it.fileName.equals(dest.getName())) { openDocItem(it); break; }
-                    }
-                });
+                runOnUiThread(this::refreshLibrary);
             } catch (Exception e) {
                 runOnUiThread(() -> Toast.makeText(this, "Ошибка открытия: " + e.getMessage(), Toast.LENGTH_LONG).show());
             }

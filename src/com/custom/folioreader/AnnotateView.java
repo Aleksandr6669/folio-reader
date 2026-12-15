@@ -426,6 +426,15 @@ public class AnnotateView extends View {
         }
     }
 
+    private boolean bookmarked = false;
+
+    public void setBookmarked(boolean b) {
+        if (this.bookmarked != b) {
+            this.bookmarked = b;
+            invalidate();
+        }
+    }
+
     private void drawCurrentComposite(Canvas canvas) {
         drawFrostedBackdrop(canvas, blurredBg);
         canvas.drawBitmap(bgBitmap, null, dstRect, bmpPaint);
@@ -439,6 +448,24 @@ public class AnnotateView extends View {
             canvas.scale(scale, scale);
             for (AnnotItem it : items) drawItemOnCanvas(canvas, it);
             canvas.restore();
+        }
+        if (bookmarked) {
+            float d = getResources().getDisplayMetrics().density;
+            float rw = 24f * d;
+            float rh = 42f * d;
+            float rx = getWidth() - 18f * d - rw;
+            float ry = 0f;
+            android.graphics.Path flag = new android.graphics.Path();
+            flag.moveTo(rx, ry);
+            flag.lineTo(rx + rw, ry);
+            flag.lineTo(rx + rw, ry + rh);
+            flag.lineTo(rx + rw / 2f, ry + rh - 10f * d);
+            flag.lineTo(rx, ry + rh);
+            flag.close();
+            Paint fp = new Paint(Paint.ANTI_ALIAS_FLAG);
+            fp.setColor(Color.parseColor("#FF3B30"));
+            fp.setShadowLayer(4f * d, 0f, 2f * d, Color.argb(110, 0, 0, 0));
+            canvas.drawPath(flag, fp);
         }
     }
 
