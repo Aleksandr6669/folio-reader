@@ -205,8 +205,8 @@ public class AppleSheet {
                 if (rw > 40 && rh > 40 && cw > 20 && ch > 20) {
                     // Temporarily hide overlay to capture crisp screen behind sheetCard
                     overlay.setVisibility(View.INVISIBLE);
-                    int sw = Math.max(48, rw / 10);
-                    int sh = Math.max(48, rh / 10);
+                    int sw = Math.max(64, rw / 6);
+                    int sh = Math.max(64, rh / 6);
                     android.graphics.Bitmap fullSnap = android.graphics.Bitmap.createBitmap(sw, sh, android.graphics.Bitmap.Config.ARGB_8888);
                     android.graphics.Canvas c = new android.graphics.Canvas(fullSnap);
                     c.scale((float) sw / rw, (float) sh / rh);
@@ -217,10 +217,10 @@ public class AppleSheet {
                     int cropY = Math.max(0, sh - cropH);
                     android.graphics.Bitmap cardSnap = android.graphics.Bitmap.createBitmap(fullSnap, 0, cropY, sw, cropH);
                     fullSnap.recycle();
-                    android.graphics.Bitmap blurred = fastBlur(cardSnap, 3);
+                    android.graphics.Bitmap blurred = fastBlur(cardSnap, 2);
                     cardSnap.recycle();
                     if (blurred != null) {
-                        // Draw rounded frosted-glass card bitmap with lighter translucent tint so blur shines through
+                        // Darker, more translucent frosted-glass card with gentle blur
                         android.graphics.Bitmap glass = android.graphics.Bitmap.createBitmap(cw, ch, android.graphics.Bitmap.Config.ARGB_8888);
                         android.graphics.Canvas gc = new android.graphics.Canvas(glass);
                         android.graphics.Path clip = new android.graphics.Path();
@@ -231,7 +231,7 @@ public class AppleSheet {
                         android.graphics.Paint bp = new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG);
                         gc.drawBitmap(blurred, null, new android.graphics.Rect(0, 0, cw, ch), bp);
                         blurred.recycle();
-                        gc.drawColor(Color.argb(115, 20, 22, 32));
+                        gc.drawColor(Color.argb(148, 8, 10, 14));
                         android.graphics.Paint border = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
                         border.setStyle(android.graphics.Paint.Style.STROKE);
                         border.setStrokeWidth(dp(1));

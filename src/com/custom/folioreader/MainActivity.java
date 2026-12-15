@@ -881,8 +881,8 @@ public class MainActivity extends Activity {
                 int sw = sourceView.getWidth(), sh = sourceView.getHeight();
                 int bw = bar.getWidth(), bh = bar.getHeight();
                 if (sw < 40 || sh < 40 || bw < 20 || bh < 10) return;
-                int tw = Math.max(48, sw / 10);
-                int th = Math.max(48, sh / 10);
+                int tw = Math.max(64, sw / 6);
+                int th = Math.max(64, sh / 6);
                 Bitmap snap = Bitmap.createBitmap(tw, th, Bitmap.Config.ARGB_8888);
                 Canvas sc = new Canvas(snap);
                 sc.scale((float) tw / sw, (float) th / sh);
@@ -891,7 +891,7 @@ public class MainActivity extends Activity {
                 int cropY = isTop ? 0 : Math.max(0, th - cropH);
                 Bitmap strip = Bitmap.createBitmap(snap, 0, cropY, tw, cropH);
                 snap.recycle();
-                Bitmap blurred = AppleSheet.fastBlur(strip, 3);
+                Bitmap blurred = AppleSheet.fastBlur(strip, 2);
                 strip.recycle();
                 if (blurred != null) {
                     Bitmap glass = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888);
@@ -899,9 +899,9 @@ public class MainActivity extends Activity {
                     Paint bp = new Paint(Paint.FILTER_BITMAP_FLAG);
                     gc.drawBitmap(blurred, null, new Rect(0, 0, bw, bh), bp);
                     blurred.recycle();
-                    gc.drawColor(Color.argb(125, 20, 22, 32));
+                    gc.drawColor(Color.argb(148, 8, 10, 14));
                     Paint line = new Paint();
-                    line.setColor(Color.argb(55, 255, 255, 255));
+                    line.setColor(Color.argb(50, 255, 255, 255));
                     line.setStrokeWidth(dp(1));
                     float ly = isTop ? bh - 1 : 0;
                     gc.drawLine(0, ly, bw, ly, line);
@@ -1644,6 +1644,10 @@ public class MainActivity extends Activity {
                 || ("image".equals(currentKind) && imageDocs.size() > 1);
         boolean showBot = !edit && canvasHudVisible && multiPage;
         canvasReadBotPill.setVisibility(showBot ? View.VISIBLE : View.GONE);
+        if (edit) {
+            applyBarBlur(canvasEditTopPill, annotateView, true);
+            applyBarBlur(canvasBotDock, annotateView, false);
+        }
         if (showTop) applyBarBlur(canvasTopPill, annotateView, true);
         if (showBot) applyBarBlur(canvasReadBotPill, annotateView, false);
     }
