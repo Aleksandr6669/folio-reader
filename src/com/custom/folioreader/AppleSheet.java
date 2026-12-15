@@ -48,16 +48,20 @@ public class AppleSheet {
         sheetCard.setPadding(dp(18), dp(10), dp(18), dp(22));
         sheetCard.setClickable(true); // absorb taps inside sheet
 
-        // iOS grabber handle
+        // Draggable header (grabber handle + title) — swipe down to dismiss any sheet!
+        LinearLayout dragHeader = new LinearLayout(ctx);
+        dragHeader.setOrientation(LinearLayout.VERTICAL);
+        dragHeader.setPadding(0, dp(4), 0, dp(6));
+
         View handle = new View(ctx);
         GradientDrawable hBg = new GradientDrawable();
-        hBg.setColor(Color.argb(85, 255, 255, 255));
+        hBg.setColor(Color.argb(120, 255, 255, 255));
         hBg.setCornerRadius(dp(3));
         handle.setBackground(hBg);
-        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(dp(40), dp(5));
+        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(dp(44), dp(5));
         hlp.gravity = Gravity.CENTER_HORIZONTAL;
-        hlp.bottomMargin = dp(12);
-        sheetCard.addView(handle, hlp);
+        hlp.bottomMargin = dp(10);
+        dragHeader.addView(handle, hlp);
 
         if (title != null && !title.isEmpty()) {
             TextView tv = new TextView(ctx);
@@ -66,9 +70,34 @@ public class AppleSheet {
             tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f);
             tv.setTypeface(Typeface.DEFAULT_BOLD);
             tv.setGravity(Gravity.CENTER);
-            tv.setPadding(0, 0, 0, dp(14));
-            sheetCard.addView(tv);
+            tv.setPadding(0, 0, 0, dp(8));
+            dragHeader.addView(tv);
         }
+
+        final float[] dragStartY = {0f};
+        dragHeader.setOnTouchListener((v, ev) -> {
+            switch (ev.getActionMasked()) {
+                case android.view.MotionEvent.ACTION_DOWN:
+                    dragStartY[0] = ev.getRawY();
+                    return true;
+                case android.view.MotionEvent.ACTION_MOVE:
+                    float dy = Math.max(0f, ev.getRawY() - dragStartY[0]);
+                    sheetCard.setTranslationY(dy);
+                    return true;
+                case android.view.MotionEvent.ACTION_UP:
+                case android.view.MotionEvent.ACTION_CANCEL:
+                    float totalDy = ev.getRawY() - dragStartY[0];
+                    if (totalDy > dp(72)) {
+                        dismiss();
+                    } else {
+                        sheetCard.animate().translationY(0f).setDuration(180).setInterpolator(new DecelerateInterpolator()).start();
+                    }
+                    return true;
+            }
+            return false;
+        });
+        sheetCard.addView(dragHeader, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         ScrollView scroll = new ScrollView(ctx);
         scroll.setVerticalScrollBarEnabled(false);
@@ -188,10 +217,10 @@ public class AppleSheet {
                     int cropY = Math.max(0, sh - cropH);
                     android.graphics.Bitmap cardSnap = android.graphics.Bitmap.createBitmap(fullSnap, 0, cropY, sw, cropH);
                     fullSnap.recycle();
-                    android.graphics.Bitmap blurred = fastBlur(cardSnap, 5);
+                    android.graphics.Bitmap blurred = fastBlur(cardSnap, 3);
                     cardSnap.recycle();
                     if (blurred != null) {
-                        // Draw rounded frosted-glass card bitmap with translucent dark tint + light glass border
+                        // Draw rounded frosted-glass card bitmap with lighter translucent tint so blur shines through
                         android.graphics.Bitmap glass = android.graphics.Bitmap.createBitmap(cw, ch, android.graphics.Bitmap.Config.ARGB_8888);
                         android.graphics.Canvas gc = new android.graphics.Canvas(glass);
                         android.graphics.Path clip = new android.graphics.Path();
@@ -202,7 +231,7 @@ public class AppleSheet {
                         android.graphics.Paint bp = new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG);
                         gc.drawBitmap(blurred, null, new android.graphics.Rect(0, 0, cw, ch), bp);
                         blurred.recycle();
-                        gc.drawColor(Color.argb(165, 22, 24, 34));
+                        gc.drawColor(Color.argb(115, 20, 22, 32));
                         android.graphics.Paint border = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
                         border.setStyle(android.graphics.Paint.Style.STROKE);
                         border.setStrokeWidth(dp(1));

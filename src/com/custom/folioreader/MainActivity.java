@@ -799,13 +799,7 @@ public class MainActivity extends Activity {
             sheet.dismiss();
         });
 
-        sheet.addActionRow(tr("⚙ Настройки", "⚙ Settings"), Color.parseColor("#D1D5DB"), () -> {
-            bookPageView.setHighlightRange(-1, -1);
-            sheet.dismiss();
-            showBookSettingsDialog();
-        });
-
-        sheet.addActionRow(tr("Закрыть", "Close"), Color.parseColor("#8E8E93"), () -> {
+        sheet.addActionRow(tr("Закрыть", "Close"), Color.parseColor("#FF453A"), () -> {
             bookPageView.setHighlightRange(-1, -1);
             sheet.dismiss();
         });
