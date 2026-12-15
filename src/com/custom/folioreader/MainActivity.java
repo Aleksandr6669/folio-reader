@@ -332,7 +332,13 @@ public class MainActivity extends Activity {
         libraryView.addView(filterScroll);
 
         // Responsive Apple Books Cover Grid (2 cols on phone, 4-5 cols on tablet)
-        libGrid = new GridView(this);
+        libGrid = new GridView(this) {
+            @Override
+            protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+                int expandSpec = MeasureSpec.makeMeasureSpec(Integer.MAX_VALUE >> 2, MeasureSpec.AT_MOST);
+                super.onMeasure(widthMeasureSpec, expandSpec);
+            }
+        };
         libGrid.setNumColumns(GridView.AUTO_FIT);
         libGrid.setColumnWidth(dp(146));
         libGrid.setHorizontalSpacing(dp(14));
@@ -360,9 +366,14 @@ public class MainActivity extends Activity {
             sheet.show();
             return true;
         });
-        FrameLayout libBody = new FrameLayout(this);
-        libBody.addView(libGrid, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        android.widget.ScrollView libScroll = new android.widget.ScrollView(this);
+        libScroll.setFillViewport(true);
+        libScroll.setVerticalScrollBarEnabled(false);
+        LinearLayout libScrollContent = new LinearLayout(this);
+        libScrollContent.setOrientation(LinearLayout.VERTICAL);
+
+        libScrollContent.addView(libGrid, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         emptyView = new TextView(this);
         emptyView.setText(tr("Библиотека пуста\nНажмите «+ Добавить», чтобы добавить книгу, PDF или фото",
@@ -372,14 +383,19 @@ public class MainActivity extends Activity {
         emptyView.setGravity(Gravity.CENTER);
         emptyView.setPadding(dp(32), dp(64), dp(32), dp(64));
         emptyView.setVisibility(View.GONE);
-        libBody.addView(emptyView, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        libScrollContent.addView(emptyView, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        Button fabAdd = makeBtn(tr("+ Добавить", "+ Add"), Color.parseColor("#F5F5F7"), Color.parseColor("#111216"));
-        fabAdd.setBackground(pillBg(Color.parseColor("#F5F5F7"), 28, Color.argb(40, 0, 0, 0)));
-        fabAdd.setPadding(dp(20), dp(13), dp(22), dp(13));
+        // Flexible spacer pushes the Add button to the bottom when list is short/empty,
+        // and collapses to 0 when the book list grows taller than the screen!
+        View bottomSpacer = new View(this);
+        libScrollContent.addView(bottomSpacer, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        Button fabAdd = makeBtn(tr("+ Добавить", "+ Add"), Color.parseColor("#22252C"), Color.WHITE);
+        fabAdd.setBackground(pillBg(Color.parseColor("#22252C"), 16, Color.argb(40, 255, 255, 255)));
+        fabAdd.setPadding(dp(20), dp(14), dp(20), dp(14));
         fabAdd.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
-        fabAdd.setElevation(dp(10));
         fabAdd.setOnClickListener(v -> {
             AppleSheet sheet = new AppleSheet(root, tr("Добавить", "Add"));
             sheet.addActionRow(tr("Добавить файл / книгу", "Add File / Book"), Color.WHITE, () -> {
@@ -406,12 +422,14 @@ public class MainActivity extends Activity {
             sheet.addActionRow(tr("Отмена", "Cancel"), Color.parseColor("#FF453A"), sheet::dismiss);
             sheet.show();
         });
-        FrameLayout.LayoutParams fabLp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.START);
-        fabLp.setMargins(dp(20), 0, 0, dp(22));
-        libBody.addView(fabAdd, fabLp);
+        LinearLayout.LayoutParams addBotLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        addBotLp.setMargins(dp(20), dp(16), dp(20), dp(24));
+        libScrollContent.addView(fabAdd, addBotLp);
 
-        libraryView.addView(libBody, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        libScroll.addView(libScrollContent, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        libraryView.addView(libScroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
     }
 
     private File thumbDir() { File d = new File(getCacheDir(), "thumbs"); if (!d.exists()) d.mkdirs(); return d; }
