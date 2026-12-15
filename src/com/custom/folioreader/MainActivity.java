@@ -1107,18 +1107,21 @@ public class MainActivity extends Activity {
     }
 
     private void showBookSettingsDialog() {
-        showBookSettingsDialog(false);
+        showBookSettingsDialog(false, 0);
     }
 
-    private void showBookSettingsDialog(boolean immediate) {
+    private void showBookSettingsDialog(boolean immediate, int scrollY) {
         AppleSheet sheet = new AppleSheet(root, tr("Настройки", "Settings"));
 
-        sheet.addSectionLabel(tr("Шрифт и размер", "Font & Size"));
+        // 1. Страница и шрифт (Page & Font)
+        sheet.beginSection(tr("Страница и шрифт", "Page & Font"));
         LinearLayout fontRow = new LinearLayout(this);
         fontRow.setOrientation(LinearLayout.HORIZONTAL);
-        Button fm = makeBtn("A−", Color.parseColor("#232632"), Color.WHITE);
+        int fontBtnBg = appBeige ? Color.parseColor("#E4D8C3") : Color.parseColor("#232632");
+        int fontBtnTxt = appBeige ? Color.parseColor("#2B2318") : Color.WHITE;
+        Button fm = makeBtn("A−", fontBtnBg, fontBtnTxt);
         fm.setOnClickListener(v -> bookPageView.changeFontSize(-2f));
-        Button fp = makeBtn("A+", Color.parseColor("#232632"), Color.WHITE);
+        Button fp = makeBtn("A+", fontBtnBg, fontBtnTxt);
         fp.setOnClickListener(v -> bookPageView.changeFontSize(2f));
         LinearLayout.LayoutParams lp1 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         lp1.rightMargin = dp(8);
@@ -1131,13 +1134,14 @@ public class MainActivity extends Activity {
         sheet.addSegmented(new String[]{"Serif", "Sans"}, bookPageView.isSerif() ? 0 : 1,
                 idx -> bookPageView.setSerif(idx == 0));
 
-        sheet.addSectionLabel(tr("Тема бумаги", "Paper Theme"));
         sheet.addSegmented(
                 new String[]{tr("Бумага", "Paper"), tr("Белая", "White"), tr("Ночь", "Night")},
                 bookPageView.getThemeIdx(),
                 idx -> bookPageView.setTheme(idx));
+        sheet.endSection();
 
-        sheet.addSectionLabel(tr("Голосовое чтение", "Voice Reading"));
+        // 2. Голосовое чтение (Voice Reading)
+        sheet.beginSection(tr("Голосовое чтение", "Voice Reading"));
         boolean isOnline = voiceReader.isOnlineVoice();
         sheet.addSegmented(
                 new String[]{tr("Онлайн", "Online"), tr("Системный TTS", "System TTS")},
@@ -1181,37 +1185,44 @@ public class MainActivity extends Activity {
             sheet.dismiss();
             try { startActivity(new Intent("com.android.settings.TTS_SETTINGS")); } catch (Exception ignored) {}
         });
+        sheet.endSection();
 
-        sheet.addSectionLabel(tr("Перевод", "Translation"));
+        // 3. Перевод (Translation)
+        sheet.beginSection(tr("Перевод", "Translation"));
         sheet.addActionRow(tr("Язык перевода: ", "Translate to: ") + langNameFor(prefs.getString("trans_target", "auto")) + "  ›", Color.WHITE, () -> {
             sheet.dismiss();
             showLangPickerSheet(tr("Язык перевода", "Translate to"), "trans_target", false);
         });
+        sheet.endSection();
 
-        sheet.addSectionLabel(tr("Тема оформления", "App Theme"));
+        // 4. Оформление и язык приложения (App Appearance & Language)
+        sheet.beginSection(tr("Оформление и язык", "Appearance & Language"));
         sheet.addSegmented(
                 new String[]{tr("Тёмная", "Dark"), tr("Бежевая", "Beige")},
                 appBeige ? 1 : 0,
                 idx -> {
                     boolean wantBeige = (idx == 1);
                     if (wantBeige != appBeige) {
+                        int curScroll = sheet.getScrollY();
                         appBeige = wantBeige;
                         prefs.edit().putBoolean("app_beige", appBeige).apply();
-                        applyThemeAndLangInPlace(sheet);
+                        applyThemeAndLangInPlace(sheet, curScroll);
                     }
                 });
 
-        sheet.addSectionLabel(tr("Язык интерфейса", "Interface Language"));
-        sheet.addActionRow(tr("Язык: ", "Language: ") + (langEn ? "English" : "Русский") + "  ›", Color.WHITE, () -> {
+        sheet.addActionRow(tr("Язык интерфейса: ", "Interface Language: ") + (langEn ? "English" : "Русский") + "  ›", Color.WHITE, () -> {
+            int curScroll = sheet.getScrollY();
             sheet.dismissImmediate();
-            showInterfaceLangPickerSheet();
+            showInterfaceLangPickerSheet(curScroll);
         });
+        sheet.endSection();
 
         if (immediate) sheet.showImmediate();
         else sheet.show();
+        if (scrollY > 0) sheet.scrollToY(scrollY);
     }
 
-    private void applyThemeAndLangInPlace(AppleSheet currentSheet) {
+    private void applyThemeAndLangInPlace(AppleSheet currentSheet, int savedScrollY) {
         AppleSheet.beigeTheme = appBeige;
         root.setBackgroundColor(appBeige ? Color.parseColor("#F4ECE0") : Color.parseColor("#111216"));
         if (libraryView != null) {
@@ -1227,11 +1238,11 @@ public class MainActivity extends Activity {
         if (canvasBotDock != null) applyBarBlur(canvasBotDock, annotateView, false);
         if (currentSheet != null) {
             currentSheet.dismissImmediate();
-            showBookSettingsDialog(true);
+            showBookSettingsDialog(true, savedScrollY);
         }
     }
 
-    private void showInterfaceLangPickerSheet() {
+    private void showInterfaceLangPickerSheet(int returnScrollY) {
         AppleSheet sheet = new AppleSheet(root, tr("Язык интерфейса", "Interface Language"));
         String[][] langs = {
                 {"ru", "Русский"},
@@ -1245,16 +1256,16 @@ public class MainActivity extends Activity {
                         if (isEn != langEn) {
                             langEn = isEn;
                             prefs.edit().putBoolean("lang_en", langEn).apply();
-                            applyThemeAndLangInPlace(sheet);
+                            applyThemeAndLangInPlace(sheet, returnScrollY);
                         } else {
                             sheet.dismissImmediate();
-                            showBookSettingsDialog(true);
+                            showBookSettingsDialog(true, returnScrollY);
                         }
                     });
         }
         sheet.addActionRow(tr("Назад", "Back"), Color.parseColor("#8E8E93"), () -> {
             sheet.dismissImmediate();
-            showBookSettingsDialog(true);
+            showBookSettingsDialog(true, returnScrollY);
         });
         sheet.showImmediate();
     }

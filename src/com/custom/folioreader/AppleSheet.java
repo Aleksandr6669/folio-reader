@@ -25,7 +25,9 @@ public class AppleSheet {
     private final FrameLayout parentRoot;
     private final FrameLayout overlay;
     private final LinearLayout sheetCard;
+    private final ScrollView scroll;
     private final LinearLayout contentBox;
+    private LinearLayout activeBox;
     private final Context ctx;
     private boolean dismissed = false;
 
@@ -101,10 +103,11 @@ public class AppleSheet {
         sheetCard.addView(dragHeader, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        ScrollView scroll = new ScrollView(ctx);
+        scroll = new ScrollView(ctx);
         scroll.setVerticalScrollBarEnabled(false);
         contentBox = new LinearLayout(ctx);
         contentBox.setOrientation(LinearLayout.VERTICAL);
+        activeBox = contentBox;
         scroll.addView(contentBox);
 
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
@@ -116,7 +119,47 @@ public class AppleSheet {
         overlay.addView(sheetCard, clp);
     }
 
-    public LinearLayout getContent() { return contentBox; }
+    public LinearLayout getContent() { return activeBox; }
+
+    public int getScrollY() { return scroll != null ? scroll.getScrollY() : 0; }
+
+    public void scrollToY(int y) {
+        if (scroll != null && y > 0) {
+            scroll.post(() -> scroll.scrollTo(0, y));
+        }
+    }
+
+    public LinearLayout beginSection(String title) {
+        LinearLayout card = new LinearLayout(ctx);
+        card.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(beigeTheme ? Color.parseColor("#ECE1CE") : Color.parseColor("#1E212B"));
+        bg.setCornerRadius(dp(16));
+        bg.setStroke(dp(1), beigeTheme ? Color.argb(35, 43, 35, 24) : Color.argb(24, 255, 255, 255));
+        card.setBackground(bg);
+        card.setPadding(dp(12), dp(10), dp(12), dp(6));
+
+        if (title != null && !title.isEmpty()) {
+            TextView tv = new TextView(ctx);
+            tv.setText(title.toUpperCase());
+            tv.setTextColor(beigeTheme ? Color.parseColor("#7A6A56") : Color.parseColor("#9CA3AF"));
+            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
+            tv.setTypeface(Typeface.DEFAULT_BOLD);
+            tv.setPadding(dp(4), dp(2), dp(4), dp(8));
+            card.addView(tv);
+        }
+
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = dp(12);
+        contentBox.addView(card, lp);
+        activeBox = card;
+        return card;
+    }
+
+    public void endSection() {
+        activeBox = contentBox;
+    }
 
     public TextView addSectionLabel(String text) {
         TextView tv = new TextView(ctx);
@@ -125,7 +168,7 @@ public class AppleSheet {
         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
         tv.setTypeface(Typeface.DEFAULT_BOLD);
         tv.setPadding(dp(4), dp(10), dp(4), dp(6));
-        contentBox.addView(tv);
+        activeBox.addView(tv);
         return tv;
     }
 
@@ -159,7 +202,7 @@ public class AppleSheet {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.bottomMargin = dp(8);
-        contentBox.addView(seg, lp);
+        activeBox.addView(seg, lp);
         return seg;
     }
 
@@ -202,7 +245,7 @@ public class AppleSheet {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.bottomMargin = dp(8);
-        contentBox.addView(row, lp);
+        activeBox.addView(row, lp);
         return row;
     }
 
