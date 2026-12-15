@@ -2399,6 +2399,89 @@ public class MainActivity extends Activity {
         } catch (Exception e) { return String.valueOf(Math.abs(s.hashCode())); }
     }
 
+    private void showCombineImagesSheet(List<Uri> uris) {
+        AppleSheet sheet = new AppleSheet(root, tr("Выбрано фото: ", "Selected Photos: ") + uris.size());
+        android.widget.EditText et = new android.widget.EditText(this);
+        et.setText(tr("Фотоальбом", "Photo Book"));
+        et.setHint(tr("Название книги", "Book Title"));
+        et.setTextColor(Color.WHITE);
+        et.setHintTextColor(Color.parseColor("#8E8E93"));
+        et.setSingleLine(true);
+        et.setBackground(pillBg(Color.parseColor("#22252C"), 12, Color.argb(40, 255, 255, 255)));
+        et.setPadding(dp(14), dp(12), dp(14), dp(12));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = dp(12);
+        sheet.getContent().addView(et, lp);
+
+        sheet.addActionRow(tr("Объединить в одну книгу (PDF)", "Combine into One Book (PDF)"), Color.WHITE, () -> {
+            String title = et.getText().toString().trim();
+            if (title.isEmpty()) title = tr("Фотоальбом", "Photo Book");
+            sheet.dismiss();
+            combineImagesIntoPdfBook(uris, title);
+        });
+        sheet.addActionRow(tr("Добавить по отдельности", "Add Separately"), Color.parseColor("#D1D5DB"), () -> {
+            sheet.dismiss();
+            for (Uri u : uris) importAndOpenUri(u);
+        });
+        sheet.addActionRow(tr("Отмена", "Cancel"), Color.parseColor("#FF453A"), sheet::dismiss);
+        sheet.show();
+    }
+
+    private void combineImagesIntoPdfBook(List<Uri> uris, String bookTitle) {
+        new Thread(() -> {
+            PdfDocument pdfDoc = new PdfDocument();
+            try {
+                int pageNum = 1;
+                for (Uri u : uris) {
+                    Bitmap bmp = null;
+                    try (InputStream is = getContentResolver().openInputStream(u)) {
+                        if (is != null) {
+                            BitmapFactory.Options o1 = new BitmapFactory.Options();
+                            o1.inJustDecodeBounds = true;
+                            byte[] raw = readStreamBytes(is);
+                            BitmapFactory.decodeByteArray(raw, 0, raw.length, o1);
+                            int sample = 1;
+                            while (o1.outWidth / sample > 1600 || o1.outHeight / sample > 1600) sample *= 2;
+                            BitmapFactory.Options o2 = new BitmapFactory.Options();
+                            o2.inSampleSize = sample;
+                            bmp = BitmapFactory.decodeByteArray(raw, 0, raw.length, o2);
+                        }
+                    }
+                    if (bmp == null) continue;
+                    int pw = Math.max(1, bmp.getWidth());
+                    int ph = Math.max(1, bmp.getHeight());
+                    PdfDocument.PageInfo info = new PdfDocument.PageInfo.Builder(pw, ph, pageNum++).create();
+                    PdfDocument.Page page = pdfDoc.startPage(info);
+                    page.getCanvas().drawColor(Color.WHITE);
+                    page.getCanvas().drawBitmap(bmp, 0, 0, null);
+                    pdfDoc.finishPage(page);
+                    bmp.recycle();
+                }
+                if (pageNum > 1) {
+                    String safeTitle = bookTitle.replaceAll("[/\\\\:*?\"<>|]", "_");
+                    String docId = Long.toHexString(System.currentTimeMillis());
+                    File dest = new File(libDir(), docId + "__" + safeTitle + ".pdf");
+                    try (FileOutputStream fos = new FileOutputStream(dest)) {
+                        pdfDoc.writeTo(fos);
+                    }
+                    prefs.edit().putString("title_" + docId, bookTitle).apply();
+                    runOnUiThread(this::refreshLibrary);
+                }
+            } catch (Exception ignored) {
+            } finally {
+                pdfDoc.close();
+            }
+        }).start();
+    }
+
+    private static byte[] readStreamBytes(InputStream is) throws Exception {
+        java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+        byte[] buf = new byte[16384];
+        int n;
+        while ((n = is.read(buf)) > 0) bos.write(buf, 0, n);
+        return bos.toByteArray();
+    }
+
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
@@ -2406,9 +2489,22 @@ public class MainActivity extends Activity {
         if (requestCode == REQ_OPEN_FILE) {
             if (data.getClipData() != null) {
                 android.content.ClipData cd = data.getClipData();
+                List<Uri> uris = new ArrayList<>();
+                boolean allImages = cd.getItemCount() >= 2;
                 for (int i = 0; i < cd.getItemCount(); i++) {
                     Uri u = cd.getItemAt(i).getUri();
-                    if (u != null) importAndOpenUri(u);
+                    if (u != null) {
+                        uris.add(u);
+                        String mt = getContentResolver().getType(u);
+                        String fn = queryDisplayName(u);
+                        boolean isImg = (mt != null && mt.startsWith("image/")) || "image".equals(fileKind(fn != null ? fn : ""));
+                        if (!isImg) allImages = false;
+                    }
+                }
+                if (allImages && uris.size() >= 2) {
+                    showCombineImagesSheet(uris);
+                } else {
+                    for (Uri u : uris) importAndOpenUri(u);
                 }
             } else if (data.getData() != null) {
                 importAndOpenUri(data.getData());
