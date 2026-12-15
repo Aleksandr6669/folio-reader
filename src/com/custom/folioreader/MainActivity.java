@@ -1883,12 +1883,16 @@ public class MainActivity extends Activity {
     }
 
     private void showCanvasLoading(int cur, int total) {
+        showCanvasLoading(tr("Загрузка… ", "Loading… "), cur, total);
+    }
+
+    private void showCanvasLoading(String prefix, int cur, int total) {
         runOnUiThread(() -> {
             if (canvasLoadingOverlay == null) return;
             canvasLoadingOverlay.setVisibility(View.VISIBLE);
-            canvasLoadingTxt.setText(tr("Загрузка… ", "Loading… ") + cur + " / " + Math.max(1, total));
+            canvasLoadingTxt.setText(prefix + cur + " / " + Math.max(1, total));
             canvasLoadingBar.setMax(Math.max(1, total));
-            canvasLoadingBar.setProgress(cur);
+            canvasLoadingBar.setProgress(Math.min(cur, Math.max(1, total)));
         });
     }
 
@@ -2638,10 +2642,9 @@ public class MainActivity extends Activity {
             return;
         }
 
-        // 2. Show touch-blocking loading overlay while initial PDF batch loads into RAM
+        // 2. Render first page immediately so zoom-in shows the title page cleanly, then preload batch
         int totalPages = pdfRenderer.getPageCount();
         int batchTarget = Math.min(totalPages, 20);
-        showCanvasLoading(0, batchTarget);
         pdfExec.execute(() -> {
             if (seq != pdfRenderSeq) return;
             Bitmap curBmp;
@@ -2658,7 +2661,11 @@ public class MainActivity extends Activity {
                 annotateView.setPageBitmaps(curBmp, ov);
             });
             int loaded = 1;
-            showCanvasLoading(loaded, batchTarget);
+            if (batchTarget > 1) {
+                try { Thread.sleep(280); } catch (InterruptedException ignored) {}
+                if (seq != pdfRenderSeq) return;
+                showCanvasLoading(loaded, batchTarget);
+            }
             for (int dist = 1; dist < totalPages && loaded < batchTarget; dist++) {
                 if (seq != pdfRenderSeq) return;
                 int[] candidates = {targetIdx + dist, targetIdx - dist};
@@ -2735,7 +2742,9 @@ public class MainActivity extends Activity {
                 PdfDocument outDoc = new PdfDocument();
                 if ("pdf".equals(currentKind) && pdfRenderer != null) {
                     int count = pdfRenderer.getPageCount();
+                    showCanvasLoading(tr("Экспорт в PDF… ", "Exporting PDF… "), 0, count);
                     for (int i = 0; i < count; i++) {
+                        showCanvasLoading(tr("Экспорт в PDF… ", "Exporting PDF… "), i + 1, count);
                         int pw, ph;
                         Bitmap pb;
                         synchronized (pdfLock) {
@@ -2792,6 +2801,8 @@ public class MainActivity extends Activity {
                 });
             } catch (Exception e) {
                 runOnUiThread(() -> Toast.makeText(this, "Ошибка PDF: " + e.getMessage(), Toast.LENGTH_LONG).show());
+            } finally {
+                hideCanvasLoading();
             }
         }).start();
     }
