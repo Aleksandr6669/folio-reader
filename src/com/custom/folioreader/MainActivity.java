@@ -621,7 +621,7 @@ public class MainActivity extends Activity {
             coverBox.setElevation(dp(6));
 
             ImageView iv = new ImageView(MainActivity.this);
-            iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
             coverBox.addView(iv, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
             loadCoverAsync(item, iv);
 
