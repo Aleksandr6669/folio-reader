@@ -1616,6 +1616,10 @@ public class MainActivity extends Activity {
     }
 
     private Bitmap decodeSampledBitmap(File f, int maxDim) {
+        return decodeSampledBitmap(f, maxDim, Bitmap.Config.ARGB_8888);
+    }
+
+    private Bitmap decodeSampledBitmap(File f, int maxDim, Bitmap.Config cfg) {
         BitmapFactory.Options opts = new BitmapFactory.Options();
         opts.inJustDecodeBounds = true;
         BitmapFactory.decodeFile(f.getAbsolutePath(), opts);
@@ -1623,24 +1627,112 @@ public class MainActivity extends Activity {
         while (opts.outWidth / sample > maxDim || opts.outHeight / sample > maxDim) sample *= 2;
         opts.inJustDecodeBounds = false;
         opts.inSampleSize = sample;
+        opts.inPreferredConfig = cfg;
         return BitmapFactory.decodeFile(f.getAbsolutePath(), opts);
+    }
+
+    private final Map<Integer, Bitmap> imgPreviewCache = new HashMap<>();
+    private volatile int imgRenderSeq = 0;
+
+    private Bitmap buildImagePreview(int idx) {
+        if (idx < 0 || idx >= imageDocs.size()) return null;
+        DocItem di = imageDocs.get(idx);
+        File f = new File(libDir(), di.fileName);
+        if (!f.exists()) return null;
+        Bitmap bg = decodeSampledBitmap(f, 720, Bitmap.Config.RGB_565);
+        if (bg == null) return null;
+        int sep = di.fileName.indexOf("__");
+        String docId = sep >= 0 ? di.fileName.substring(0, sep) : md5Short(di.fileName);
+        File ovFile = new File(overlayDir(), docId + "_img.png");
+        if (ovFile.exists()) {
+            Bitmap out = bg.copy(Bitmap.Config.ARGB_8888, true);
+            bg.recycle();
+            Bitmap ov = BitmapFactory.decodeFile(ovFile.getAbsolutePath());
+            if (ov != null) {
+                new Canvas(out).drawBitmap(ov, null, new Rect(0, 0, out.getWidth(), out.getHeight()), new Paint(Paint.FILTER_BITMAP_FLAG));
+                ov.recycle();
+            }
+            return out;
+        }
+        return bg;
+    }
+
+    private void prefetchImageNeighbors(int centerIdx, int seq) {
+        pdfExec.execute(() -> {
+            int[] neighbors = {centerIdx + 1, centerIdx - 1};
+            for (int idx : neighbors) {
+                if (seq != imgRenderSeq) return;
+                synchronized (imgPreviewCache) {
+                    if (imgPreviewCache.containsKey(idx)) continue;
+                }
+                Bitmap bmp = buildImagePreview(idx);
+                if (bmp != null) {
+                    synchronized (imgPreviewCache) {
+                        if (seq == imgRenderSeq) imgPreviewCache.put(idx, bmp);
+                        else bmp.recycle();
+                    }
+                }
+            }
+            synchronized (imgPreviewCache) {
+                java.util.Iterator<Map.Entry<Integer, Bitmap>> it = imgPreviewCache.entrySet().iterator();
+                while (it.hasNext()) {
+                    Map.Entry<Integer, Bitmap> e = it.next();
+                    if (Math.abs(e.getKey() - centerIdx) > 2) {
+                        if (e.getValue() != null && !e.getValue().isRecycled()) e.getValue().recycle();
+                        it.remove();
+                    }
+                }
+            }
+        });
     }
 
     private void renderCurrentImage() {
         if (imageDocs.isEmpty() || imageIdx < 0 || imageIdx >= imageDocs.size()) return;
-        DocItem item = imageDocs.get(imageIdx);
+        final int targetIdx = imageIdx;
+        final int seq = ++imgRenderSeq;
+        DocItem item = imageDocs.get(targetIdx);
         File f = new File(libDir(), item.fileName);
         int sep = item.fileName.indexOf("__");
+        final String docId = sep >= 0 ? item.fileName.substring(0, sep) : md5Short(item.fileName);
         currentFile = f;
-        currentDocId = sep >= 0 ? item.fileName.substring(0, sep) : md5Short(item.fileName);
+        currentDocId = docId;
         currentName = item.name;
         currentKind = "image";
         canvasTitleTxt.setText(item.name);
-        pdfPageLbl.setText((imageIdx + 1) + " / " + imageDocs.size());
-        Bitmap bg = decodeSampledBitmap(f, 2048);
-        File ovFile = new File(overlayDir(), currentDocId + "_img.png");
-        Bitmap ov = ovFile.exists() ? BitmapFactory.decodeFile(ovFile.getAbsolutePath()) : null;
-        annotateView.setPageBitmaps(bg, ov);
+        pdfPageLbl.setText((targetIdx + 1) + " / " + imageDocs.size());
+
+        // 1. Instantly show cached 720px preview (0ms UI block!)
+        Bitmap fastPreview = null;
+        synchronized (imgPreviewCache) {
+            Bitmap c = imgPreviewCache.get(targetIdx);
+            if (c != null && !c.isRecycled()) {
+                fastPreview = c.copy(c.getConfig() != null ? c.getConfig() : Bitmap.Config.RGB_565, false);
+            }
+        }
+        if (fastPreview != null) {
+            annotateView.setPageBitmaps(fastPreview, null);
+        }
+
+        // 2. Decode crisp hi-res image + overlay in background, then prefetch neighbors
+        pdfExec.execute(() -> {
+            if (seq != imgRenderSeq) return;
+            Bitmap hiRes = decodeSampledBitmap(f, 1800, Bitmap.Config.ARGB_8888);
+            if (hiRes == null || seq != imgRenderSeq) {
+                if (hiRes != null) hiRes.recycle();
+                return;
+            }
+            File ovFile = new File(overlayDir(), docId + "_img.png");
+            Bitmap ov = ovFile.exists() ? BitmapFactory.decodeFile(ovFile.getAbsolutePath()) : null;
+            runOnUiThread(() -> {
+                if (seq != imgRenderSeq) {
+                    hiRes.recycle();
+                    if (ov != null) ov.recycle();
+                    return;
+                }
+                annotateView.setPageBitmaps(hiRes, ov);
+            });
+            prefetchImageNeighbors(targetIdx, seq);
+        });
     }
 
     private final Object pdfLock = new Object();
@@ -1725,23 +1817,13 @@ public class MainActivity extends Activity {
             } else if ("image".equals(currentKind) && !imageDocs.isEmpty()) {
                 int target = imageIdx + dir;
                 if (target < 0 || target >= imageDocs.size()) return null;
-                DocItem di = imageDocs.get(target);
-                File f = new File(libDir(), di.fileName);
-                Bitmap bg = decodeSampledBitmap(f, 900);
-                if (bg == null) return null;
-                Bitmap out = bg.copy(Bitmap.Config.ARGB_8888, true);
-                bg.recycle();
-                int sep = di.fileName.indexOf("__");
-                String docId = sep >= 0 ? di.fileName.substring(0, sep) : md5Short(di.fileName);
-                File ovFile = new File(overlayDir(), docId + "_img.png");
-                if (ovFile.exists()) {
-                    Bitmap ov = BitmapFactory.decodeFile(ovFile.getAbsolutePath());
-                    if (ov != null) {
-                        new Canvas(out).drawBitmap(ov, null, new Rect(0, 0, out.getWidth(), out.getHeight()), new Paint(Paint.FILTER_BITMAP_FLAG));
-                        ov.recycle();
+                synchronized (imgPreviewCache) {
+                    Bitmap cached = imgPreviewCache.get(target);
+                    if (cached != null && !cached.isRecycled()) {
+                        return cached.copy(cached.getConfig() != null ? cached.getConfig() : Bitmap.Config.RGB_565, false);
                     }
                 }
-                return out;
+                return buildImagePreview(target);
             }
         } catch (Exception ignored) {}
         return null;
