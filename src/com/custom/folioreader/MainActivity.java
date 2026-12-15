@@ -123,7 +123,7 @@ public class MainActivity extends Activity {
             @Override
             public void onStateChanged(boolean playing) {
                 if (bookVoiceBtn != null) {
-                    bookVoiceBtn.setText(playing ? tr("❚❚ Пауза", "❚❚ Pause") : tr("▶ Чтение", "▶ Read"));
+                    bookVoiceBtn.setText(playing ? tr("■ Стоп", "■ Stop") : tr("▶ Чтение", "▶ Read"));
                     bookVoiceBtn.setBackground(pillBg(playing ? Color.WHITE : Color.parseColor("#22252C"), 12, Color.argb(40, 255, 255, 255)));
                     bookVoiceBtn.setTextColor(playing ? Color.parseColor("#0E0F12") : Color.WHITE);
                 }
@@ -131,6 +131,8 @@ public class MainActivity extends Activity {
                     String title = bookTitleTxt != null ? bookTitleTxt.getText().toString() : "Folio Reader";
                     String sub = bookPageLbl != null ? bookPageLbl.getText().toString() : "";
                     VoiceService.updateNotification(MainActivity.this, title, sub, true);
+                } else {
+                    VoiceService.stopService(MainActivity.this);
                 }
             }
             @Override
@@ -164,9 +166,7 @@ public class MainActivity extends Activity {
                 runOnUiThread(() -> {
                     if (voiceReader.isPlaying()) {
                         voiceReader.stop();
-                        String title = bookTitleTxt != null ? bookTitleTxt.getText().toString() : "Folio Reader";
-                        String sub = bookPageLbl != null ? bookPageLbl.getText().toString() : "";
-                        VoiceService.updateNotification(MainActivity.this, title, sub, false);
+                        VoiceService.stopService(MainActivity.this);
                     } else if (bookPageView != null) {
                         voiceReader.speak(bookPageView.getCurrentPageText());
                     }

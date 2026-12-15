@@ -114,14 +114,12 @@ public class VoiceService extends Service {
 
         b.setSmallIcon(android.R.drawable.ic_lock_silent_mode_off)
                 .setContentTitle(curTitle)
-                .setContentText(curSubtitle.isEmpty() ? (curPlaying ? "Чтение..." : "Пауза") : curSubtitle)
+                .setContentText(curSubtitle.isEmpty() ? "Чтение..." : curSubtitle)
                 .setContentIntent(contentPi)
-                .setOngoing(curPlaying)
+                .setOngoing(true)
                 .addAction(android.R.drawable.ic_media_previous, "‹ Назад", actionPi(ACTION_PREV, 1))
-                .addAction(curPlaying ? android.R.drawable.ic_media_pause : android.R.drawable.ic_media_play,
-                        curPlaying ? "Пауза" : "Далее", actionPi(ACTION_TOGGLE, 2))
-                .addAction(android.R.drawable.ic_media_next, "Вперёд ›", actionPi(ACTION_NEXT, 3))
-                .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Стоп", actionPi(ACTION_STOP, 4));
+                .addAction(android.R.drawable.ic_menu_close_clear_cancel, "■ Стоп", actionPi(ACTION_STOP, 4))
+                .addAction(android.R.drawable.ic_media_next, "Вперёд ›", actionPi(ACTION_NEXT, 3));
         return b.build();
     }
 }
