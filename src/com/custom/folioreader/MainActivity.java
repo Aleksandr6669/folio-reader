@@ -1643,34 +1643,91 @@ public class MainActivity extends Activity {
         annotateView.setPageBitmaps(bg, ov);
     }
 
+    private final Object pdfLock = new Object();
+    private final Map<Integer, Bitmap> pdfPreviewCache = new HashMap<>();
+    private final java.util.concurrent.ExecutorService pdfExec = java.util.concurrent.Executors.newSingleThreadExecutor();
+    private volatile int pdfRenderSeq = 0;
+
+    private Bitmap renderPdfPageLocked(int targetIdx, int maxW) {
+        if (pdfRenderer == null || targetIdx < 0 || targetIdx >= pdfRenderer.getPageCount()) return null;
+        PdfRenderer.Page page = pdfRenderer.openPage(targetIdx);
+        float scale = Math.min(2.0f, (float) maxW / Math.max(1, page.getWidth()));
+        int w = Math.max(1, Math.round(page.getWidth() * scale));
+        int h = Math.max(1, Math.round(page.getHeight() * scale));
+        Bitmap bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        bmp.eraseColor(Color.WHITE);
+        page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
+        page.close();
+        return bmp;
+    }
+
+    private void prefetchPdfNeighbors(int centerIdx, int seq) {
+        pdfExec.execute(() -> {
+            int[] neighbors = {centerIdx + 1, centerIdx - 1};
+            for (int idx : neighbors) {
+                if (seq != pdfRenderSeq) return;
+                synchronized (pdfLock) {
+                    if (pdfRenderer == null || idx < 0 || idx >= pdfRenderer.getPageCount()) continue;
+                    if (pdfPreviewCache.containsKey(idx)) continue;
+                    try {
+                        Bitmap bmp = renderPdfPageLocked(idx, 720);
+                        if (bmp != null) {
+                            File ovFile = new File(overlayDir(), currentDocId + "_p" + idx + ".png");
+                            if (ovFile.exists()) {
+                                Bitmap ov = BitmapFactory.decodeFile(ovFile.getAbsolutePath());
+                                if (ov != null) {
+                                    new Canvas(bmp).drawBitmap(ov, null, new Rect(0, 0, bmp.getWidth(), bmp.getHeight()), new Paint(Paint.FILTER_BITMAP_FLAG));
+                                    ov.recycle();
+                                }
+                            }
+                            pdfPreviewCache.put(idx, bmp);
+                        }
+                    } catch (Exception ignored) {}
+                }
+            }
+            // Evict distant cached pages to keep RAM low
+            synchronized (pdfLock) {
+                java.util.Iterator<Map.Entry<Integer, Bitmap>> it = pdfPreviewCache.entrySet().iterator();
+                while (it.hasNext()) {
+                    Map.Entry<Integer, Bitmap> e = it.next();
+                    if (Math.abs(e.getKey() - centerIdx) > 2) {
+                        if (e.getValue() != null && !e.getValue().isRecycled()) e.getValue().recycle();
+                        it.remove();
+                    }
+                }
+            }
+        });
+    }
+
     private Bitmap renderAdjacentComposite(int dir) {
         try {
             if ("pdf".equals(currentKind) && pdfRenderer != null) {
                 int target = pdfPageIdx + dir;
-                if (target < 0 || target >= pdfRenderer.getPageCount()) return null;
-                PdfRenderer.Page page = pdfRenderer.openPage(target);
-                float scale = Math.min(1.6f, 1280f / Math.max(1, page.getWidth()));
-                int w = Math.max(1, Math.round(page.getWidth() * scale));
-                int h = Math.max(1, Math.round(page.getHeight() * scale));
-                Bitmap bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
-                bmp.eraseColor(Color.WHITE);
-                page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
-                page.close();
-                File ovFile = new File(overlayDir(), currentDocId + "_p" + target + ".png");
-                if (ovFile.exists()) {
-                    Bitmap ov = BitmapFactory.decodeFile(ovFile.getAbsolutePath());
-                    if (ov != null) {
-                        new Canvas(bmp).drawBitmap(ov, null, new Rect(0, 0, w, h), new Paint(Paint.FILTER_BITMAP_FLAG));
-                        ov.recycle();
+                synchronized (pdfLock) {
+                    if (pdfRenderer == null || target < 0 || target >= pdfRenderer.getPageCount()) return null;
+                    Bitmap cached = pdfPreviewCache.get(target);
+                    if (cached != null && !cached.isRecycled()) {
+                        return cached.copy(Bitmap.Config.ARGB_8888, false);
                     }
+                    // Fast low-res fallback (720px) if user swiped before background prefetch finished
+                    Bitmap bmp = renderPdfPageLocked(target, 720);
+                    if (bmp == null) return null;
+                    File ovFile = new File(overlayDir(), currentDocId + "_p" + target + ".png");
+                    if (ovFile.exists()) {
+                        Bitmap ov = BitmapFactory.decodeFile(ovFile.getAbsolutePath());
+                        if (ov != null) {
+                            new Canvas(bmp).drawBitmap(ov, null, new Rect(0, 0, bmp.getWidth(), bmp.getHeight()), new Paint(Paint.FILTER_BITMAP_FLAG));
+                            ov.recycle();
+                        }
+                    }
+                    return bmp;
                 }
-                return bmp;
             } else if ("image".equals(currentKind) && !imageDocs.isEmpty()) {
                 int target = imageIdx + dir;
                 if (target < 0 || target >= imageDocs.size()) return null;
                 DocItem di = imageDocs.get(target);
                 File f = new File(libDir(), di.fileName);
-                Bitmap bg = decodeSampledBitmap(f, 1280);
+                Bitmap bg = decodeSampledBitmap(f, 900);
                 if (bg == null) return null;
                 Bitmap out = bg.copy(Bitmap.Config.ARGB_8888, true);
                 bg.recycle();
@@ -1692,20 +1749,48 @@ public class MainActivity extends Activity {
 
     private void renderCurrentPdfPage() {
         if (pdfRenderer == null) return;
-        prefs.edit().putInt("pdf_" + currentDocId, pdfPageIdx).apply();
-        pdfPageLbl.setText((pdfPageIdx + 1) + " / " + pdfRenderer.getPageCount());
-        PdfRenderer.Page page = pdfRenderer.openPage(pdfPageIdx);
-        float scale = Math.min(2.0f, 1600f / Math.max(1, page.getWidth()));
-        int w = Math.max(1, Math.round(page.getWidth() * scale));
-        int h = Math.max(1, Math.round(page.getHeight() * scale));
-        Bitmap bg = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
-        bg.eraseColor(Color.WHITE);
-        page.render(bg, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
-        page.close();
+        final int targetIdx = pdfPageIdx;
+        final String docId = currentDocId;
+        final int seq = ++pdfRenderSeq;
+        prefs.edit().putInt("pdf_" + docId, targetIdx).apply();
+        pdfPageLbl.setText((targetIdx + 1) + " / " + pdfRenderer.getPageCount());
 
-        File ovFile = new File(overlayDir(), currentDocId + "_p" + pdfPageIdx + ".png");
-        Bitmap ov = ovFile.exists() ? BitmapFactory.decodeFile(ovFile.getAbsolutePath()) : null;
-        annotateView.setPageBitmaps(bg, ov);
+        // 1. Instantly show pre-rendered preview if available (0ms UI block!)
+        Bitmap fastPreview = null;
+        synchronized (pdfLock) {
+            Bitmap c = pdfPreviewCache.get(targetIdx);
+            if (c != null && !c.isRecycled()) {
+                fastPreview = c.copy(Bitmap.Config.ARGB_8888, false);
+            }
+        }
+        if (fastPreview != null) {
+            annotateView.setPageBitmaps(fastPreview, null);
+        }
+
+        // 2. Render crisp hi-res page in background and swap seamlessly, then prefetch neighbors
+        pdfExec.execute(() -> {
+            if (seq != pdfRenderSeq) return;
+            Bitmap hiRes;
+            synchronized (pdfLock) {
+                if (pdfRenderer == null || seq != pdfRenderSeq) return;
+                hiRes = renderPdfPageLocked(targetIdx, 1600);
+            }
+            if (hiRes == null || seq != pdfRenderSeq) {
+                if (hiRes != null) hiRes.recycle();
+                return;
+            }
+            File ovFile = new File(overlayDir(), docId + "_p" + targetIdx + ".png");
+            Bitmap ov = ovFile.exists() ? BitmapFactory.decodeFile(ovFile.getAbsolutePath()) : null;
+            runOnUiThread(() -> {
+                if (seq != pdfRenderSeq) {
+                    hiRes.recycle();
+                    if (ov != null) ov.recycle();
+                    return;
+                }
+                annotateView.setPageBitmaps(hiRes, ov);
+            });
+            prefetchPdfNeighbors(targetIdx, seq);
+        });
     }
 
     private void stepPdf(int d) {
@@ -2044,10 +2129,17 @@ public class MainActivity extends Activity {
     }
 
     private void closePdf() {
-        try { if (pdfRenderer != null) pdfRenderer.close(); } catch (Exception ignored) {}
-        try { if (pdfPfd != null) pdfPfd.close(); } catch (Exception ignored) {}
-        pdfRenderer = null;
-        pdfPfd = null;
+        pdfRenderSeq++;
+        synchronized (pdfLock) {
+            for (Bitmap b : pdfPreviewCache.values()) {
+                if (b != null && !b.isRecycled()) b.recycle();
+            }
+            pdfPreviewCache.clear();
+            try { if (pdfRenderer != null) pdfRenderer.close(); } catch (Exception ignored) {}
+            try { if (pdfPfd != null) pdfPfd.close(); } catch (Exception ignored) {}
+            pdfRenderer = null;
+            pdfPfd = null;
+        }
     }
 
     @Override
