@@ -365,7 +365,7 @@ public class MainActivity extends Activity {
                 sheet.dismiss();
                 showRenameBookSheet(item);
             });
-            sheet.addActionRow(tr("📁 Переместить в категорию", "📁 Move to Category"), Color.WHITE, () -> {
+            sheet.addActionRow(tr("▤ Переместить в категорию", "▤ Move to Category"), Color.WHITE, () -> {
                 sheet.dismiss();
                 showMoveToCategorySheet(item);
             });
