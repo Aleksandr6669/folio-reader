@@ -126,10 +126,19 @@ public class BookPageView extends View {
     }
 
     private Bitmap coverBitmap = null;
+    private Bitmap coverBlurred = null;
     private String coverTitle = null;
 
     public void setCoverPage(Bitmap bmp, String title) {
         this.coverBitmap = bmp;
+        this.coverBlurred = null;
+        if (bmp != null && !bmp.isRecycled()) {
+            try {
+                Bitmap tiny = Bitmap.createScaledBitmap(bmp, 48, 48, true);
+                this.coverBlurred = AppleSheet.fastBlur(tiny, 5);
+                if (tiny != this.coverBlurred) tiny.recycle();
+            } catch (Exception ignored) {}
+        }
         this.coverTitle = (title != null && !title.trim().isEmpty()) ? title.trim() : "";
         this.fullText = "";
         this.pages.clear();
@@ -300,14 +309,18 @@ public class BookPageView extends View {
     private void drawPageContent(Canvas canvas, int pageIdx, boolean withOverlay) {
         int w = getWidth(), h = getHeight();
         if (coverTitle != null) {
-            // Full-screen Cover Page: stretched cleanly (center-crop) with book title overlaid on top
+            // Full-screen Cover Page: blurred frosted backdrop + full uncropped cover (fit-center)
             Paint cBg = new Paint();
             cBg.setColor(Color.parseColor("#0E1016"));
             canvas.drawRect(0, 0, w, h, cBg);
+            if (coverBlurred != null && !coverBlurred.isRecycled()) {
+                canvas.drawBitmap(coverBlurred, null, new android.graphics.RectF(0, 0, w, h), overlayBmpPaint);
+                canvas.drawColor(Color.argb(105, 10, 12, 18));
+            }
             if (coverBitmap != null && !coverBitmap.isRecycled()) {
                 float bw = Math.max(1, coverBitmap.getWidth());
                 float bh = Math.max(1, coverBitmap.getHeight());
-                float scale = Math.max(w / bw, h / bh);
+                float scale = Math.min(w / bw, h / bh);
                 float dw = bw * scale;
                 float dh = bh * scale;
                 float left = (w - dw) / 2f;

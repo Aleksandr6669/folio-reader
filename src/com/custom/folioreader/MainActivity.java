@@ -272,7 +272,7 @@ public class MainActivity extends Activity {
         title.setTypeface(Typeface.SERIF, Typeface.BOLD);
         header.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        Button addBtn = makeBtn(tr("+ Открыть файл", "+ Open File"), Color.parseColor("#F5F5F7"), Color.parseColor("#111216"));
+        Button addBtn = makeBtn(tr("+ Добавить", "+ Add"), Color.parseColor("#F5F5F7"), Color.parseColor("#111216"));
         LinearLayout.LayoutParams addLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         addLp.rightMargin = dp(8);
         addBtn.setLayoutParams(addLp);
