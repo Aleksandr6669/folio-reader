@@ -1637,7 +1637,7 @@ public class MainActivity extends Activity {
         return BitmapFactory.decodeFile(f.getAbsolutePath(), opts);
     }
 
-    private static final long CACHE_RAM_BUDGET_BYTES = 120L * 1024L * 1024L; // 120 MB RAM cap
+    private static final long CACHE_RAM_BUDGET_BYTES = 200L * 1024L * 1024L; // 200 MB RAM cap
     private final Map<Integer, Bitmap> imgPreviewCache = new HashMap<>();
     private long imgCacheBytes = 0L;
     private volatile int imgRenderSeq = 0;
@@ -1647,7 +1647,7 @@ public class MainActivity extends Activity {
         DocItem di = imageDocs.get(idx);
         File f = new File(libDir(), di.fileName);
         if (!f.exists()) return null;
-        return decodeSampledBitmap(f, 760, Bitmap.Config.RGB_565);
+        return decodeSampledBitmap(f, 1280, Bitmap.Config.ARGB_8888);
     }
 
     private void putImageCache(int idx, Bitmap bmp, int centerIdx) {
@@ -1794,7 +1794,7 @@ public class MainActivity extends Activity {
                     synchronized (pdfLock) {
                         if (pdfRenderer == null || idx < 0 || idx >= pdfRenderer.getPageCount()) continue;
                         try {
-                            bmp = renderPdfPageLocked(idx, 720);
+                            bmp = renderPdfPageLocked(idx, 1150);
                         } catch (Exception ignored) {}
                     }
                     if (bmp != null && seq == pdfRenderSeq) {
@@ -1856,7 +1856,7 @@ public class MainActivity extends Activity {
             Bitmap bmp;
             synchronized (pdfLock) {
                 if (pdfRenderer == null || seq != pdfRenderSeq) return;
-                bmp = renderPdfPageLocked(targetIdx, 720);
+                bmp = renderPdfPageLocked(targetIdx, 1150);
             }
             if (bmp == null || seq != pdfRenderSeq) return;
             putPdfCache(targetIdx, bmp, targetIdx);
