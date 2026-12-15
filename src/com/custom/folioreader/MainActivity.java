@@ -71,7 +71,7 @@ public class MainActivity extends Activity {
     private BookPageView bookPageView;
     private LinearLayout bookTopBar, bookBotBar;
     private TextView bookTitleTxt, bookPageLbl;
-    private Button bookVoiceBtn, bookPrevBtn, bookNextBtn;
+    private Button bookVoiceBtn, bookPrevBtn, bookNextBtn, bookTocBtn, bookBmBtn, bookEditBtn, bookSettingsBtn;
     private VoiceReader voiceReader;
     private boolean langEn = false;
     private boolean appBeige = false;
@@ -806,12 +806,12 @@ public class MainActivity extends Activity {
         back.setOnClickListener(v -> { voiceReader.stop(); showScreen(0); });
         bookTopRow.addView(back);
 
-        Button tocBtn = makeBtn(tr("▤ Главы", "▤ Chapters"), Color.parseColor("#22252C"), Color.WHITE);
+        bookTocBtn = makeBtn(tr("▤ Главы", "▤ Chapters"), Color.parseColor("#22252C"), Color.WHITE);
         LinearLayout.LayoutParams tcLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         tcLp.rightMargin = dp(8);
-        tocBtn.setLayoutParams(tcLp);
-        tocBtn.setOnClickListener(v -> showTocDialog());
-        bookTopRow.addView(tocBtn);
+        bookTocBtn.setLayoutParams(tcLp);
+        bookTocBtn.setOnClickListener(v -> showTocDialog());
+        bookTopRow.addView(bookTocBtn);
 
         bookVoiceBtn = makeBtn(tr("♪ Чтение", "♪ Voice"), Color.parseColor("#22252C"), Color.WHITE);
         LinearLayout.LayoutParams vcLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -823,23 +823,23 @@ public class MainActivity extends Activity {
         });
         bookTopRow.addView(bookVoiceBtn);
 
-        Button bmBtn = makeBtn(tr("⚑ Закладки", "⚑ Bookmarks"), Color.parseColor("#22252C"), Color.parseColor("#FF453A"));
+        bookBmBtn = makeBtn(tr("⚑ Закладки", "⚑ Bookmarks"), Color.parseColor("#22252C"), Color.parseColor("#FF453A"));
         LinearLayout.LayoutParams bmLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         bmLp.rightMargin = dp(8);
-        bmBtn.setLayoutParams(bmLp);
-        bmBtn.setOnClickListener(v -> showBookmarksDialog());
-        bookTopRow.addView(bmBtn);
+        bookBmBtn.setLayoutParams(bmLp);
+        bookBmBtn.setOnClickListener(v -> showBookmarksDialog());
+        bookTopRow.addView(bookBmBtn);
 
-        Button editBookBtn = makeBtn(tr("✎ Редактировать", "✎ Edit"), Color.parseColor("#22252C"), Color.WHITE);
+        bookEditBtn = makeBtn(tr("✎ Редактировать", "✎ Edit"), Color.parseColor("#22252C"), Color.WHITE);
         LinearLayout.LayoutParams ebLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         ebLp.rightMargin = dp(8);
-        editBookBtn.setLayoutParams(ebLp);
-        editBookBtn.setOnClickListener(v -> { voiceReader.stop(); openBookPageForEdit(); });
-        bookTopRow.addView(editBookBtn);
+        bookEditBtn.setLayoutParams(ebLp);
+        bookEditBtn.setOnClickListener(v -> { voiceReader.stop(); openBookPageForEdit(); });
+        bookTopRow.addView(bookEditBtn);
 
-        Button settingsBtn = makeBtn(tr("⚙ Настройки", "⚙ Settings"), Color.parseColor("#22252C"), Color.WHITE);
-        settingsBtn.setOnClickListener(v -> showBookSettingsDialog());
-        bookTopRow.addView(settingsBtn);
+        bookSettingsBtn = makeBtn(tr("⚙ Настройки", "⚙ Settings"), Color.parseColor("#22252C"), Color.WHITE);
+        bookSettingsBtn.setOnClickListener(v -> showBookSettingsDialog());
+        bookTopRow.addView(bookSettingsBtn);
 
         bookActScroll.addView(bookTopRow);
         bookTopBar.addView(bookActScroll);
@@ -1297,12 +1297,34 @@ public class MainActivity extends Activity {
         libraryView.setVisibility(currentScreen == 0 ? View.VISIBLE : View.GONE);
         refreshLibrary();
         if (bookTopBar != null) applyBarBlur(bookTopBar, bookPageView, true);
+        if (bookBotBar != null) applyBarBlur(bookBotBar, bookPageView, false);
         if (canvasTopPill != null) applyBarBlur(canvasTopPill, annotateView, true);
+        if (canvasReadBotPill != null) applyBarBlur(canvasReadBotPill, annotateView, false);
         if (canvasEditTopPill != null) applyBarBlur(canvasEditTopPill, annotateView, true);
         if (canvasBotDock != null) applyBarBlur(canvasBotDock, annotateView, false);
+        refreshReaderLocalization();
         if (currentSheet != null) {
             currentSheet.dismissImmediate();
             showBookSettingsDialog(true, savedScrollY);
+        }
+    }
+
+    private void refreshReaderLocalization() {
+        if (bookTocBtn != null) bookTocBtn.setText(tr("▤ Главы", "▤ Chapters"));
+        if (bookVoiceBtn != null) {
+            boolean playing = voiceReader != null && voiceReader.isPlaying();
+            bookVoiceBtn.setText(playing ? tr("■ Стоп", "■ Stop") : tr("♪ Чтение", "♪ Voice"));
+        }
+        if (bookBmBtn != null) bookBmBtn.setText(tr("⚑ Закладки", "⚑ Bookmarks"));
+        if (bookEditBtn != null) bookEditBtn.setText(tr("✎ Редактировать", "✎ Edit"));
+        if (bookSettingsBtn != null) bookSettingsBtn.setText(tr("⚙ Настройки", "⚙ Settings"));
+        if (bookPrevBtn != null && bookPageView != null) {
+            boolean prevCh = (bookPageView.getCurrentPage() == 0 && currentChapterIdx > 0);
+            bookPrevBtn.setText(prevCh ? tr("← Пред. глава", "← Prev Ch.") : tr("← Назад", "← Prev"));
+        }
+        if (bookNextBtn != null && bookPageView != null) {
+            boolean nextCh = (!bookPageView.hasNextPage() && currentChapters != null && currentChapterIdx + 1 < currentChapters.length());
+            bookNextBtn.setText(nextCh ? tr("След. глава →", "Next Ch. →") : tr("Вперёд →", "Next →"));
         }
     }
 
