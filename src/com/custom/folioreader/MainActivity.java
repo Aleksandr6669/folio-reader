@@ -2527,14 +2527,17 @@ public class MainActivity extends Activity {
     private Bitmap renderPdfPageLocked(int targetIdx, int maxW) {
         if (pdfRenderer == null || targetIdx < 0 || targetIdx >= pdfRenderer.getPageCount()) return null;
         PdfRenderer.Page page = pdfRenderer.openPage(targetIdx);
-        float scale = Math.min(2.0f, (float) maxW / Math.max(1, page.getWidth()));
-        int w = Math.max(1, Math.round(page.getWidth() * scale));
-        int h = Math.max(1, Math.round(page.getHeight() * scale));
-        Bitmap bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
-        bmp.eraseColor(Color.WHITE);
-        page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
-        page.close();
-        return bmp;
+        try {
+            float scale = Math.min(2.0f, (float) maxW / Math.max(1, page.getWidth()));
+            int w = Math.max(1, Math.round(page.getWidth() * scale));
+            int h = Math.max(1, Math.round(page.getHeight() * scale));
+            Bitmap bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+            bmp.eraseColor(Color.WHITE);
+            page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
+            return bmp;
+        } finally {
+            page.close();
+        }
     }
 
     private void putPdfCache(int idx, Bitmap bmp, int centerIdx) {
@@ -2733,13 +2736,21 @@ public class MainActivity extends Activity {
                 if ("pdf".equals(currentKind) && pdfRenderer != null) {
                     int count = pdfRenderer.getPageCount();
                     for (int i = 0; i < count; i++) {
-                        PdfRenderer.Page page = pdfRenderer.openPage(i);
-                        int pw = page.getWidth(), ph = page.getHeight();
-                        float scale = Math.min(2.0f, 1600f / Math.max(1, pw));
-                        Bitmap pb = Bitmap.createBitmap(Math.round(pw * scale), Math.round(ph * scale), Bitmap.Config.ARGB_8888);
-                        pb.eraseColor(Color.WHITE);
-                        page.render(pb, null, null, PdfRenderer.Page.RENDER_MODE_FOR_PRINT);
-                        page.close();
+                        int pw, ph;
+                        Bitmap pb;
+                        synchronized (pdfLock) {
+                            PdfRenderer.Page page = pdfRenderer.openPage(i);
+                            try {
+                                pw = page.getWidth();
+                                ph = page.getHeight();
+                                float scale = Math.min(2.0f, 1600f / Math.max(1, pw));
+                                pb = Bitmap.createBitmap(Math.round(pw * scale), Math.round(ph * scale), Bitmap.Config.ARGB_8888);
+                                pb.eraseColor(Color.WHITE);
+                                page.render(pb, null, null, PdfRenderer.Page.RENDER_MODE_FOR_PRINT);
+                            } finally {
+                                page.close();
+                            }
+                        }
 
                         PdfDocument.Page outPage = outDoc.startPage(new PdfDocument.PageInfo.Builder(pw, ph, i + 1).create());
                         Canvas c = outPage.getCanvas();
@@ -2850,13 +2861,21 @@ public class MainActivity extends Activity {
                     PdfDocument outDoc = new PdfDocument();
                     int count = pdfRenderer.getPageCount();
                     for (int i = 0; i < count; i++) {
-                        PdfRenderer.Page page = pdfRenderer.openPage(i);
-                        int pw = page.getWidth(), ph = page.getHeight();
-                        float scale = Math.min(2.0f, 1600f / Math.max(1, pw));
-                        Bitmap pb = Bitmap.createBitmap(Math.round(pw * scale), Math.round(ph * scale), Bitmap.Config.ARGB_8888);
-                        pb.eraseColor(Color.WHITE);
-                        page.render(pb, null, null, PdfRenderer.Page.RENDER_MODE_FOR_PRINT);
-                        page.close();
+                        int pw, ph;
+                        Bitmap pb;
+                        synchronized (pdfLock) {
+                            PdfRenderer.Page page = pdfRenderer.openPage(i);
+                            try {
+                                pw = page.getWidth();
+                                ph = page.getHeight();
+                                float scale = Math.min(2.0f, 1600f / Math.max(1, pw));
+                                pb = Bitmap.createBitmap(Math.round(pw * scale), Math.round(ph * scale), Bitmap.Config.ARGB_8888);
+                                pb.eraseColor(Color.WHITE);
+                                page.render(pb, null, null, PdfRenderer.Page.RENDER_MODE_FOR_PRINT);
+                            } finally {
+                                page.close();
+                            }
+                        }
 
                         PdfDocument.Page outPage = outDoc.startPage(new PdfDocument.PageInfo.Builder(pw, ph, i + 1).create());
                         Canvas c = outPage.getCanvas();
