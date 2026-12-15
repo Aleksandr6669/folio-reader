@@ -32,7 +32,7 @@ public class AppleSheet {
         this.ctx = root.getContext();
 
         overlay = new FrameLayout(ctx);
-        overlay.setBackgroundColor(Color.argb(110, 8, 10, 16));
+        overlay.setBackgroundColor(Color.argb(150, 0, 0, 0));
         overlay.setAlpha(0f);
         overlay.setClickable(true);
         overlay.setOnClickListener(v -> dismiss());
@@ -40,10 +40,10 @@ public class AppleSheet {
         sheetCard = new LinearLayout(ctx);
         sheetCard.setOrientation(LinearLayout.VERTICAL);
         GradientDrawable bg = new GradientDrawable();
-        bg.setColor(Color.argb(192, 24, 26, 36));
+        bg.setColor(Color.parseColor("#181A22"));
         float r = dp(24);
         bg.setCornerRadii(new float[]{r, r, r, r, 0, 0, 0, 0});
-        bg.setStroke(dp(1), Color.argb(65, 255, 255, 255));
+        bg.setStroke(dp(1), Color.argb(40, 255, 255, 255));
         sheetCard.setBackground(bg);
         sheetCard.setPadding(dp(18), dp(10), dp(18), dp(22));
         sheetCard.setClickable(true); // absorb taps inside sheet
@@ -193,57 +193,9 @@ public class AppleSheet {
     }
 
     public void show() {
-        // Keep backdrop crisp (no full-screen blur), and apply frosted-glass blur ONLY to sheetCard!
-        overlay.setBackgroundColor(Color.argb(110, 0, 0, 0));
         parentRoot.addView(overlay, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         sheetCard.setTranslationY(dp(420));
-        sheetCard.post(() -> {
-            try {
-                int rw = parentRoot.getWidth(), rh = parentRoot.getHeight();
-                int cw = sheetCard.getWidth(), ch = sheetCard.getHeight();
-                if (rw > 40 && rh > 40 && cw > 20 && ch > 20) {
-                    // Temporarily hide overlay to capture crisp screen behind sheetCard
-                    overlay.setVisibility(View.INVISIBLE);
-                    int sw = Math.max(96, rw / 3);
-                    int sh = Math.max(96, rh / 3);
-                    android.graphics.Bitmap fullSnap = android.graphics.Bitmap.createBitmap(sw, sh, android.graphics.Bitmap.Config.ARGB_8888);
-                    android.graphics.Canvas c = new android.graphics.Canvas(fullSnap);
-                    c.scale((float) sw / rw, (float) sh / rh);
-                    parentRoot.draw(c);
-                    overlay.setVisibility(View.VISIBLE);
-
-                    int cropH = Math.max(8, Math.min(sh, Math.round(sh * ((float) ch / rh))));
-                    int cropY = Math.max(0, sh - cropH);
-                    android.graphics.Bitmap cardSnap = android.graphics.Bitmap.createBitmap(fullSnap, 0, cropY, sw, cropH);
-                    fullSnap.recycle();
-                    android.graphics.Bitmap blurred = fastBlur(cardSnap, 1);
-                    cardSnap.recycle();
-                    if (blurred != null) {
-                        // Deep dark translucent glass with subtle blur so text softly passes through
-                        android.graphics.Bitmap glass = android.graphics.Bitmap.createBitmap(cw, ch, android.graphics.Bitmap.Config.ARGB_8888);
-                        android.graphics.Canvas gc = new android.graphics.Canvas(glass);
-                        android.graphics.Path clip = new android.graphics.Path();
-                        float r = dp(24);
-                        clip.addRoundRect(new android.graphics.RectF(0, 0, cw, ch),
-                                new float[]{r, r, r, r, 0, 0, 0, 0}, android.graphics.Path.Direction.CW);
-                        gc.clipPath(clip);
-                        android.graphics.Paint bp = new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG);
-                        gc.drawBitmap(blurred, null, new android.graphics.Rect(0, 0, cw, ch), bp);
-                        blurred.recycle();
-                        gc.drawColor(Color.argb(185, 0, 0, 0));
-                        android.graphics.Paint border = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
-                        border.setStyle(android.graphics.Paint.Style.STROKE);
-                        border.setStrokeWidth(dp(1));
-                        border.setColor(Color.argb(75, 255, 255, 255));
-                        gc.drawPath(clip, border);
-                        sheetCard.setBackground(new android.graphics.drawable.BitmapDrawable(ctx.getResources(), glass));
-                    }
-                }
-            } catch (Exception ignored) {
-                overlay.setVisibility(View.VISIBLE);
-            }
-        });
         overlay.animate().alpha(1f).setDuration(200).start();
         sheetCard.animate()
                 .translationY(0f)

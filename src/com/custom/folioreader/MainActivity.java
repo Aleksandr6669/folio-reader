@@ -288,6 +288,7 @@ public class MainActivity extends Activity {
                     "application/octet-stream",
                     "image/*"
             });
+            i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
             startActivityForResult(i, REQ_OPEN_FILE);
         });
         header.addView(addBtn);
@@ -657,8 +658,8 @@ public class MainActivity extends Activity {
         // Floating Top Bar (Full-width edge-to-edge, Row 1 = Centered Title, Row 2 = Compact Actions)
         bookTopBar = new LinearLayout(this);
         bookTopBar.setOrientation(LinearLayout.VERTICAL);
-        bookTopBar.setBackgroundColor(Color.argb(244, 20, 22, 28));
-        bookTopBar.setPadding(dp(10), dp(28), dp(10), dp(8));
+        bookTopBar.setBackgroundColor(Color.parseColor("#14161C"));
+        bookTopBar.setPadding(0, dp(28), 0, dp(8));
         bookTopBar.setElevation(dp(8));
 
         bookTitleTxt = new TextView(this);
@@ -670,6 +671,7 @@ public class MainActivity extends Activity {
         LinearLayout bookTopRow = new LinearLayout(this);
         bookTopRow.setOrientation(LinearLayout.HORIZONTAL);
         bookTopRow.setGravity(Gravity.CENTER_VERTICAL);
+        bookTopRow.setPadding(dp(12), 0, dp(12), 0);
 
         Button back = makeBtn("←", Color.parseColor("#22252C"), Color.WHITE);
         LinearLayout.LayoutParams bkLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -882,40 +884,7 @@ public class MainActivity extends Activity {
     }
 
     private void applyBarBlur(View bar, View sourceView, boolean isTop) {
-        if (bar == null || sourceView == null) return;
-        bar.post(() -> {
-            try {
-                int sw = sourceView.getWidth(), sh = sourceView.getHeight();
-                int bw = bar.getWidth(), bh = bar.getHeight();
-                if (sw < 40 || sh < 40 || bw < 20 || bh < 10) return;
-                int tw = Math.max(96, sw / 3);
-                int th = Math.max(96, sh / 3);
-                Bitmap snap = Bitmap.createBitmap(tw, th, Bitmap.Config.ARGB_8888);
-                Canvas sc = new Canvas(snap);
-                sc.scale((float) tw / sw, (float) th / sh);
-                sourceView.draw(sc);
-                int cropH = Math.max(6, Math.min(th, Math.round(th * ((float) bh / sh))));
-                int cropY = isTop ? 0 : Math.max(0, th - cropH);
-                Bitmap strip = Bitmap.createBitmap(snap, 0, cropY, tw, cropH);
-                snap.recycle();
-                Bitmap blurred = AppleSheet.fastBlur(strip, 1);
-                strip.recycle();
-                if (blurred != null) {
-                    Bitmap glass = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888);
-                    Canvas gc = new Canvas(glass);
-                    Paint bp = new Paint(Paint.FILTER_BITMAP_FLAG);
-                    gc.drawBitmap(blurred, null, new Rect(0, 0, bw, bh), bp);
-                    blurred.recycle();
-                    gc.drawColor(Color.argb(185, 0, 0, 0));
-                    Paint line = new Paint();
-                    line.setColor(Color.argb(50, 255, 255, 255));
-                    line.setStrokeWidth(dp(1));
-                    float ly = isTop ? bh - 1 : 0;
-                    gc.drawLine(0, ly, bw, ly, line);
-                    bar.setBackground(new android.graphics.drawable.BitmapDrawable(getResources(), glass));
-                }
-            } catch (Exception ignored) {}
-        });
+        if (bar != null) bar.setBackgroundColor(Color.parseColor("#14161C"));
     }
 
     private JSONArray getBookmarks() {
@@ -1269,8 +1238,8 @@ public class MainActivity extends Activity {
         // Reading Mode Top HUD (Full-width edge-to-edge, Row 1 = Centered Title, Row 2 = Compact Actions)
         canvasTopPill = new LinearLayout(this);
         canvasTopPill.setOrientation(LinearLayout.VERTICAL);
-        canvasTopPill.setBackgroundColor(Color.argb(244, 20, 22, 28));
-        canvasTopPill.setPadding(dp(10), dp(28), dp(10), dp(8));
+        canvasTopPill.setBackgroundColor(Color.parseColor("#14161C"));
+        canvasTopPill.setPadding(0, dp(28), 0, dp(8));
         canvasTopPill.setElevation(dp(8));
 
         canvasTitleTxt = new TextView(this);
@@ -1280,7 +1249,7 @@ public class MainActivity extends Activity {
         canvasTitleTxt.setGravity(Gravity.CENTER);
         canvasTitleTxt.setSingleLine(true);
         canvasTitleTxt.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        canvasTitleTxt.setPadding(dp(8), 0, dp(8), dp(6));
+        canvasTitleTxt.setPadding(dp(12), 0, dp(12), dp(6));
         canvasTopPill.addView(canvasTitleTxt, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         HorizontalScrollView readActScroll = new HorizontalScrollView(this);
@@ -1288,6 +1257,7 @@ public class MainActivity extends Activity {
         LinearLayout readTopRow = new LinearLayout(this);
         readTopRow.setOrientation(LinearLayout.HORIZONTAL);
         readTopRow.setGravity(Gravity.CENTER_VERTICAL);
+        readTopRow.setPadding(dp(12), 0, dp(12), 0);
 
         Button back = makeBtn("←", Color.parseColor("#22252C"), Color.WHITE);
         LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -1812,6 +1782,10 @@ public class MainActivity extends Activity {
     }
 
     private void collectImageDocs(String activeFileName) {
+        synchronized (imgPreviewCache) {
+            imgPreviewCache.clear();
+            imgCacheBytes = 0L;
+        }
         imageDocs.clear();
         imageIdx = 0;
         File[] files = libDir().listFiles();
@@ -2428,11 +2402,22 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
-        Uri uri = data.getData();
+        if (resultCode != RESULT_OK || data == null) return;
         if (requestCode == REQ_OPEN_FILE) {
-            importAndOpenUri(uri);
-        } else if ((requestCode == REQ_SAVE_PDF || requestCode == REQ_SAVE_IMAGE) && pendingExportFile != null) {
+            if (data.getClipData() != null) {
+                android.content.ClipData cd = data.getClipData();
+                for (int i = 0; i < cd.getItemCount(); i++) {
+                    Uri u = cd.getItemAt(i).getUri();
+                    if (u != null) importAndOpenUri(u);
+                }
+            } else if (data.getData() != null) {
+                importAndOpenUri(data.getData());
+            }
+            return;
+        }
+        Uri uri = data.getData();
+        if (uri == null) return;
+        if ((requestCode == REQ_SAVE_PDF || requestCode == REQ_SAVE_IMAGE) && pendingExportFile != null) {
             File src = pendingExportFile;
             pendingExportFile = null;
             new Thread(() -> {
