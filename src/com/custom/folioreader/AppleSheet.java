@@ -164,29 +164,57 @@ public class AppleSheet {
     }
 
     public void show() {
-        // Capture fast real backdrop blur of the screen behind the sheet (works on Android 9+)
-        try {
-            int rw = parentRoot.getWidth(), rh = parentRoot.getHeight();
-            if (rw > 40 && rh > 40) {
-                int sw = Math.max(48, rw / 12);
-                int sh = Math.max(48, rh / 12);
-                android.graphics.Bitmap snap = android.graphics.Bitmap.createBitmap(sw, sh, android.graphics.Bitmap.Config.ARGB_8888);
-                android.graphics.Canvas c = new android.graphics.Canvas(snap);
-                c.scale((float) sw / rw, (float) sh / rh);
-                parentRoot.draw(c);
-                android.graphics.Bitmap blurred = fastBlur(snap, 4);
-                snap.recycle();
-                if (blurred != null) {
-                    android.graphics.drawable.BitmapDrawable bd = new android.graphics.drawable.BitmapDrawable(ctx.getResources(), blurred);
-                    bd.setColorFilter(Color.argb(115, 8, 10, 16), android.graphics.PorterDuff.Mode.SRC_OVER);
-                    overlay.setBackground(bd);
-                }
-            }
-        } catch (Exception ignored) {}
-
+        // Keep backdrop crisp (no full-screen blur), and apply frosted-glass blur ONLY to sheetCard!
+        overlay.setBackgroundColor(Color.argb(110, 0, 0, 0));
         parentRoot.addView(overlay, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         sheetCard.setTranslationY(dp(420));
+        sheetCard.post(() -> {
+            try {
+                int rw = parentRoot.getWidth(), rh = parentRoot.getHeight();
+                int cw = sheetCard.getWidth(), ch = sheetCard.getHeight();
+                if (rw > 40 && rh > 40 && cw > 20 && ch > 20) {
+                    // Temporarily hide overlay to capture crisp screen behind sheetCard
+                    overlay.setVisibility(View.INVISIBLE);
+                    int sw = Math.max(48, rw / 10);
+                    int sh = Math.max(48, rh / 10);
+                    android.graphics.Bitmap fullSnap = android.graphics.Bitmap.createBitmap(sw, sh, android.graphics.Bitmap.Config.ARGB_8888);
+                    android.graphics.Canvas c = new android.graphics.Canvas(fullSnap);
+                    c.scale((float) sw / rw, (float) sh / rh);
+                    parentRoot.draw(c);
+                    overlay.setVisibility(View.VISIBLE);
+
+                    int cropH = Math.max(8, Math.min(sh, Math.round(sh * ((float) ch / rh))));
+                    int cropY = Math.max(0, sh - cropH);
+                    android.graphics.Bitmap cardSnap = android.graphics.Bitmap.createBitmap(fullSnap, 0, cropY, sw, cropH);
+                    fullSnap.recycle();
+                    android.graphics.Bitmap blurred = fastBlur(cardSnap, 5);
+                    cardSnap.recycle();
+                    if (blurred != null) {
+                        // Draw rounded frosted-glass card bitmap with translucent dark tint + light glass border
+                        android.graphics.Bitmap glass = android.graphics.Bitmap.createBitmap(cw, ch, android.graphics.Bitmap.Config.ARGB_8888);
+                        android.graphics.Canvas gc = new android.graphics.Canvas(glass);
+                        android.graphics.Path clip = new android.graphics.Path();
+                        float r = dp(24);
+                        clip.addRoundRect(new android.graphics.RectF(0, 0, cw, ch),
+                                new float[]{r, r, r, r, 0, 0, 0, 0}, android.graphics.Path.Direction.CW);
+                        gc.clipPath(clip);
+                        android.graphics.Paint bp = new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG);
+                        gc.drawBitmap(blurred, null, new android.graphics.Rect(0, 0, cw, ch), bp);
+                        blurred.recycle();
+                        gc.drawColor(Color.argb(165, 22, 24, 34));
+                        android.graphics.Paint border = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+                        border.setStyle(android.graphics.Paint.Style.STROKE);
+                        border.setStrokeWidth(dp(1));
+                        border.setColor(Color.argb(75, 255, 255, 255));
+                        gc.drawPath(clip, border);
+                        sheetCard.setBackground(new android.graphics.drawable.BitmapDrawable(ctx.getResources(), glass));
+                    }
+                }
+            } catch (Exception ignored) {
+                overlay.setVisibility(View.VISIBLE);
+            }
+        });
         overlay.animate().alpha(1f).setDuration(200).start();
         sheetCard.animate()
                 .translationY(0f)

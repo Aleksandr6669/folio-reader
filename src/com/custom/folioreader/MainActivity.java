@@ -764,6 +764,15 @@ public class MainActivity extends Activity {
 
         final String[] activeText = {selectedSent};
 
+        sheet.addSegmented(
+                new String[]{tr("Слово", "Word"), tr("Предложение", "Sentence")},
+                1,
+                idx -> {
+                    activeText[0] = (idx == 0) ? word : selectedSent;
+                    preview.setText(activeText[0]);
+                    transResult.setVisibility(View.GONE);
+                });
+
         sheet.addActionRow(tr("Перевести", "Translate"), Color.WHITE, () -> {
             String q = activeText[0];
             String target = prefs.getString("trans_target", "auto");
