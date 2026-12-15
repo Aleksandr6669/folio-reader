@@ -1231,6 +1231,8 @@ public class MainActivity extends Activity {
                 Color.WHITE, () -> showInterfaceLangPickerSheet(sheet));
         sheet.endSection();
 
+        sheet.addActionRow(tr("Закрыть", "Close"), Color.parseColor("#FF453A"), sheet::dismiss);
+
         if (immediate) sheet.showImmediate();
         else sheet.show();
         if (scrollY > 0) sheet.scrollToY(scrollY);
