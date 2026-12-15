@@ -118,6 +118,7 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         prefs = getSharedPreferences("folio_prefs", MODE_PRIVATE);
         langEn = prefs.getBoolean("lang_en", false);
+        VoiceService.langEn = langEn;
         appBeige = prefs.getBoolean("app_beige", false);
         AppleSheet.beigeTheme = appBeige;
 
@@ -1310,6 +1311,12 @@ public class MainActivity extends Activity {
     }
 
     private void refreshReaderLocalization() {
+        VoiceService.langEn = langEn;
+        if (voiceReader != null && voiceReader.isPlaying()) {
+            String title = bookTitleTxt != null ? bookTitleTxt.getText().toString() : "Folio Reader";
+            Bitmap coverBmp = currentFile != null ? thumbCache.get(currentFile.getName()) : null;
+            VoiceService.updateNotification(this, title, buildVoiceNotifSubtitle(), true, coverBmp);
+        }
         if (bookTocBtn != null) bookTocBtn.setText(tr("▤ Главы", "▤ Chapters"));
         if (bookVoiceBtn != null) {
             boolean playing = voiceReader != null && voiceReader.isPlaying();

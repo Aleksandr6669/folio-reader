@@ -37,6 +37,7 @@ public class VoiceService extends Service {
     }
 
     private static ControlCallback callback;
+    public static boolean langEn = false;
     private static String curTitle = "Folio Reader";
     private static String curSubtitle = "";
     private static boolean curPlaying = false;
@@ -192,16 +193,16 @@ public class VoiceService extends Service {
 
         b.setSmallIcon(android.R.drawable.ic_lock_silent_mode_off)
                 .setContentTitle(curTitle)
-                .setContentText(curSubtitle.isEmpty() ? "Чтение..." : curSubtitle)
+                .setContentText(curSubtitle.isEmpty() ? (langEn ? "Reading..." : "Чтение...") : curSubtitle)
                 .setContentIntent(contentPi)
                 .setOngoing(true)
                 .setShowWhen(false)
                 .setCategory(Notification.CATEGORY_TRANSPORT)
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
                 .setStyle(style)
-                .addAction(android.R.drawable.ic_media_previous, "Назад", actionPi(ACTION_PREV, 1))
-                .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Стоп", actionPi(ACTION_STOP, 4))
-                .addAction(android.R.drawable.ic_media_next, "Вперёд", actionPi(ACTION_NEXT, 3));
+                .addAction(android.R.drawable.ic_media_previous, langEn ? "Prev" : "Назад", actionPi(ACTION_PREV, 1))
+                .addAction(android.R.drawable.ic_menu_close_clear_cancel, langEn ? "Stop" : "Стоп", actionPi(ACTION_STOP, 4))
+                .addAction(android.R.drawable.ic_media_next, langEn ? "Next" : "Вперёд", actionPi(ACTION_NEXT, 3));
 
         if (curCover != null && !curCover.isRecycled()) {
             b.setLargeIcon(curCover);
