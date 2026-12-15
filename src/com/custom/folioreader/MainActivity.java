@@ -138,7 +138,8 @@ public class MainActivity extends Activity {
                 if (playing) {
                     String title = bookTitleTxt != null ? bookTitleTxt.getText().toString() : "Folio Reader";
                     String sub = bookPageLbl != null ? bookPageLbl.getText().toString() : "";
-                    VoiceService.updateNotification(MainActivity.this, title, sub, true);
+                    Bitmap coverBmp = currentFile != null ? thumbCache.get(currentFile.getName()) : null;
+                    VoiceService.updateNotification(MainActivity.this, title, sub, true, coverBmp);
                 } else {
                     VoiceService.stopService(MainActivity.this);
                 }
@@ -162,28 +163,36 @@ public class MainActivity extends Activity {
         VoiceService.setCallback(new VoiceService.ControlCallback() {
             @Override public void onNotifPrev() {
                 runOnUiThread(() -> {
-                    if (bookPageView != null) {
-                        bookPageView.flipPage(-1);
-                        bookPageView.postDelayed(() -> voiceReader.speak(bookPageView.startChapterSpeechFromCurrentPage()), 420);
+                    if (bookPageView == null) return;
+                    if (bookPageView.getCurrentPage() > 0) {
+                        bookPageView.jumpToPage(bookPageView.getCurrentPage() - 1);
+                    } else if (currentChapters != null && currentChapterIdx > 0) {
+                        currentChapterIdx--;
+                        loadCurrentChapter(-1);
+                    } else {
+                        return;
                     }
+                    bookPageView.postDelayed(() -> voiceReader.speak(bookPageView.startChapterSpeechFromCurrentPage()), 180);
                 });
             }
             @Override public void onNotifToggle() {
                 runOnUiThread(() -> {
-                    if (voiceReader.isPlaying()) {
-                        voiceReader.stop();
-                        VoiceService.stopService(MainActivity.this);
-                    } else if (bookPageView != null) {
-                        voiceReader.speak(bookPageView.startChapterSpeechFromCurrentPage());
-                    }
+                    voiceReader.stop();
+                    VoiceService.stopService(MainActivity.this);
                 });
             }
             @Override public void onNotifNext() {
                 runOnUiThread(() -> {
-                    if (bookPageView != null && (bookPageView.hasNextPage() || (currentChapters != null && currentChapterIdx + 1 < currentChapters.length()))) {
-                        bookPageView.flipPage(1);
-                        bookPageView.postDelayed(() -> voiceReader.speak(bookPageView.startChapterSpeechFromCurrentPage()), 450);
+                    if (bookPageView == null) return;
+                    if (bookPageView.hasNextPage()) {
+                        bookPageView.jumpToPage(bookPageView.getCurrentPage() + 1);
+                    } else if (currentChapters != null && currentChapterIdx + 1 < currentChapters.length()) {
+                        currentChapterIdx++;
+                        loadCurrentChapter(0);
+                    } else {
+                        return;
                     }
+                    bookPageView.postDelayed(() -> voiceReader.speak(bookPageView.startChapterSpeechFromCurrentPage()), 180);
                 });
             }
             @Override public void onNotifStop() {

@@ -81,6 +81,16 @@ public class BookPageView extends View {
     public void setListener(Listener l) { this.listener = l; }
     public int getCurrentPage() { return currentPage; }
     public boolean hasNextPage() { return currentPage + 1 < pages.size(); }
+    public boolean jumpToPage(int pageIdx) {
+        if (pageIdx < 0 || pageIdx >= pages.size()) return false;
+        currentPage = pageIdx;
+        hiStart = -1;
+        hiEnd = -1;
+        hiPageIdx = -1;
+        invalidate();
+        notifyPage();
+        return true;
+    }
     public String getCurrentPageText() {
         if (pages.isEmpty() || currentPage < 0 || currentPage >= pages.size()) return "";
         return pages.get(currentPage).toString();

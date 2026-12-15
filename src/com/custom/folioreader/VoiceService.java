@@ -7,12 +7,17 @@ import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
+import android.graphics.Bitmap;
+import android.media.MediaMetadata;
+import android.media.session.MediaSession;
+import android.media.session.PlaybackState;
 import android.os.Build;
 import android.os.IBinder;
 
 /**
  * Foreground service that keeps VoiceReader playing in the background
- * and shows Prev / Play-Pause / Next / Stop controls in the notification shade.
+ * and shows a MediaStyle notification with full-bleed book cover artwork
+ * and Prev / Stop / Next controls.
  */
 public class VoiceService extends Service {
     public static final String CHANNEL_ID = "folio_voice_channel";
@@ -35,13 +40,21 @@ public class VoiceService extends Service {
     private static String curTitle = "Folio Reader";
     private static String curSubtitle = "";
     private static boolean curPlaying = false;
+    private static Bitmap curCover = null;
+
+    private MediaSession mediaSession;
 
     public static void setCallback(ControlCallback cb) { callback = cb; }
 
     public static void updateNotification(Context ctx, String title, String subtitle, boolean playing) {
+        updateNotification(ctx, title, subtitle, playing, curCover);
+    }
+
+    public static void updateNotification(Context ctx, String title, String subtitle, boolean playing, Bitmap cover) {
         curTitle = title != null ? title : "Folio Reader";
         curSubtitle = subtitle != null ? subtitle : "";
         curPlaying = playing;
+        if (cover != null && !cover.isRecycled()) curCover = cover;
         Intent i = new Intent(ctx, VoiceService.class);
         i.setAction(ACTION_START);
         try {
@@ -54,6 +67,37 @@ public class VoiceService extends Service {
         try {
             ctx.stopService(new Intent(ctx, VoiceService.class));
         } catch (Exception ignored) {}
+    }
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        try {
+            mediaSession = new MediaSession(this, "FolioReaderVoice");
+            mediaSession.setCallback(new MediaSession.Callback() {
+                @Override public void onSkipToPrevious() { if (callback != null) callback.onNotifPrev(); }
+                @Override public void onSkipToNext() { if (callback != null) callback.onNotifNext(); }
+                @Override public void onStop() {
+                    if (callback != null) callback.onNotifStop();
+                    stopForeground(true);
+                    stopSelf();
+                }
+                @Override public void onPause() { onStop(); }
+            });
+            mediaSession.setActive(true);
+        } catch (Exception ignored) {}
+    }
+
+    @Override
+    public void onDestroy() {
+        try {
+            if (mediaSession != null) {
+                mediaSession.setActive(false);
+                mediaSession.release();
+                mediaSession = null;
+            }
+        } catch (Exception ignored) {}
+        super.onDestroy();
     }
 
     @Override
@@ -79,8 +123,32 @@ public class VoiceService extends Service {
         }
 
         ensureChannel();
+        updateMediaSession();
         startForeground(NOTIF_ID, buildNotification());
         return START_STICKY;
+    }
+
+    private void updateMediaSession() {
+        if (mediaSession == null) return;
+        try {
+            MediaMetadata.Builder mb = new MediaMetadata.Builder()
+                    .putString(MediaMetadata.METADATA_KEY_TITLE, curTitle)
+                    .putString(MediaMetadata.METADATA_KEY_ARTIST, curSubtitle.isEmpty() ? "Folio Reader" : curSubtitle);
+            if (curCover != null && !curCover.isRecycled()) {
+                mb.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, curCover);
+                mb.putBitmap(MediaMetadata.METADATA_KEY_ART, curCover);
+            }
+            mediaSession.setMetadata(mb.build());
+
+            PlaybackState.Builder pb = new PlaybackState.Builder()
+                    .setActions(PlaybackState.ACTION_SKIP_TO_PREVIOUS
+                            | PlaybackState.ACTION_STOP
+                            | PlaybackState.ACTION_PAUSE
+                            | PlaybackState.ACTION_SKIP_TO_NEXT)
+                    .setState(curPlaying ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_STOPPED,
+                            PlaybackState.PLAYBACK_POSITION_UNKNOWN, 1.0f);
+            mediaSession.setPlaybackState(pb.build());
+        } catch (Exception ignored) {}
     }
 
     private void ensureChannel() {
@@ -112,14 +180,29 @@ public class VoiceService extends Service {
                 ? new Notification.Builder(this, CHANNEL_ID)
                 : new Notification.Builder(this);
 
+        Notification.MediaStyle style = new Notification.MediaStyle()
+                .setShowActionsInCompactView(0, 1, 2);
+        if (mediaSession != null) {
+            style.setMediaSession(mediaSession.getSessionToken());
+        }
+
         b.setSmallIcon(android.R.drawable.ic_lock_silent_mode_off)
                 .setContentTitle(curTitle)
                 .setContentText(curSubtitle.isEmpty() ? "Чтение..." : curSubtitle)
                 .setContentIntent(contentPi)
                 .setOngoing(true)
-                .addAction(android.R.drawable.ic_media_previous, "‹ Назад", actionPi(ACTION_PREV, 1))
-                .addAction(android.R.drawable.ic_menu_close_clear_cancel, "■ Стоп", actionPi(ACTION_STOP, 4))
-                .addAction(android.R.drawable.ic_media_next, "Вперёд ›", actionPi(ACTION_NEXT, 3));
+                .setVisibility(Notification.VISIBILITY_PUBLIC)
+                .setStyle(style)
+                .addAction(android.R.drawable.ic_media_previous, "Назад", actionPi(ACTION_PREV, 1))
+                .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Стоп", actionPi(ACTION_STOP, 4))
+                .addAction(android.R.drawable.ic_media_next, "Вперёд", actionPi(ACTION_NEXT, 3));
+
+        if (curCover != null && !curCover.isRecycled()) {
+            b.setLargeIcon(curCover);
+        }
+        if (Build.VERSION.SDK_INT >= 26) {
+            b.setColorized(true);
+        }
         return b.build();
     }
 }
