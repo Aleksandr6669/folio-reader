@@ -899,7 +899,7 @@ public class MainActivity extends Activity {
                     Paint bp = new Paint(Paint.FILTER_BITMAP_FLAG);
                     gc.drawBitmap(blurred, null, new Rect(0, 0, bw, bh), bp);
                     blurred.recycle();
-                    gc.drawColor(Color.argb(148, 8, 10, 14));
+                    gc.drawColor(Color.argb(198, 6, 7, 10));
                     Paint line = new Paint();
                     line.setColor(Color.argb(50, 255, 255, 255));
                     line.setStrokeWidth(dp(1));

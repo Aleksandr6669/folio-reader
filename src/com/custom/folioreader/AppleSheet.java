@@ -231,7 +231,7 @@ public class AppleSheet {
                         android.graphics.Paint bp = new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG);
                         gc.drawBitmap(blurred, null, new android.graphics.Rect(0, 0, cw, ch), bp);
                         blurred.recycle();
-                        gc.drawColor(Color.argb(148, 8, 10, 14));
+                        gc.drawColor(Color.argb(198, 6, 7, 10));
                         android.graphics.Paint border = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
                         border.setStyle(android.graphics.Paint.Style.STROKE);
                         border.setStrokeWidth(dp(1));
