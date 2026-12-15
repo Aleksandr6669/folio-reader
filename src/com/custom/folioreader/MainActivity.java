@@ -205,6 +205,25 @@ public class MainActivity extends Activity {
         showScreen(0);
         refreshLibrary();
         handleIncomingIntent(getIntent());
+        applyImmersiveFullscreen();
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) applyImmersiveFullscreen();
+    }
+
+    private void applyImmersiveFullscreen() {
+        try {
+            getWindow().getDecorView().setSystemUiVisibility(
+                    View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                            | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                            | View.SYSTEM_UI_FLAG_FULLSCREEN
+                            | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                            | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                            | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
+        } catch (Exception ignored) {}
     }
 
     @Override
@@ -311,10 +330,9 @@ public class MainActivity extends Activity {
         header.addView(libSetBtn);
         libraryView.addView(header);
 
-        // Filter pills (hidden for clean Library UI)
+        // Filter pills
         HorizontalScrollView filterScroll = new HorizontalScrollView(this);
         filterScroll.setHorizontalScrollBarEnabled(false);
-        filterScroll.setVisibility(View.GONE);
         LinearLayout filters = new LinearLayout(this);
         filters.setOrientation(LinearLayout.HORIZONTAL);
         filters.setPadding(dp(24), dp(2), dp(24), dp(12));
@@ -992,6 +1010,8 @@ public class MainActivity extends Activity {
         if (currentChapters == null || currentChapterIdx < 0 || currentChapterIdx >= currentChapters.length()) return;
         boolean hasNext = currentChapterIdx + 1 < currentChapters.length();
         bookPageView.setChapterBounds(currentChapterIdx > 0, hasNext);
+        JSONObject prevCh = currentChapterIdx > 0 ? currentChapters.optJSONObject(currentChapterIdx - 1) : null;
+        bookPageView.setPrevChapterIsCover(prevCh != null && prevCh.optBoolean("isCover", false));
         if (hasNext) {
             JSONObject nextCh = currentChapters.optJSONObject(currentChapterIdx + 1);
             bookPageView.setNextChapterPreviewHtml(nextCh != null ? nextCh.optString("html", "") : "");

@@ -131,7 +131,15 @@ public class BookPageView extends View {
     private Bitmap coverBitmap = null;
     private Bitmap coverBlurred = null;
     private String coverTitle = null;
+    private Bitmap cachedCoverBitmap = null;
+    private Bitmap cachedCoverBlurred = null;
+    private String cachedCoverTitle = null;
+    private boolean prevChapterIsCover = false;
     private boolean showingNextPreview = false;
+
+    public void setPrevChapterIsCover(boolean isCover) {
+        this.prevChapterIsCover = isCover;
+    }
 
     public void setCoverPage(Bitmap bmp, String title) {
         this.showingNextPreview = false;
@@ -145,6 +153,9 @@ public class BookPageView extends View {
             } catch (Exception ignored) {}
         }
         this.coverTitle = (title != null && !title.trim().isEmpty()) ? title.trim() : "";
+        if (this.coverBitmap != null) this.cachedCoverBitmap = this.coverBitmap;
+        if (this.coverBlurred != null) this.cachedCoverBlurred = this.coverBlurred;
+        if (!this.coverTitle.isEmpty()) this.cachedCoverTitle = this.coverTitle;
         this.fullText = "";
         this.pages.clear();
         this.pageLayouts.clear();
@@ -548,11 +559,55 @@ public class BookPageView extends View {
             curlHelper.drawCurl(canvas, w, h, -1, dragOffset, curTouchY, bgColor,
                     c -> drawPageContent(c, currentPage),
                     c -> {
-                        if (currentPage - 1 >= 0) drawPageContent(c, currentPage - 1);
-                        else c.drawRect(0, 0, w, h, bgPaint);
+                        if (currentPage - 1 >= 0) {
+                            drawPageContent(c, currentPage - 1);
+                        } else if (prevChapterIsCover && (cachedCoverBitmap != null || cachedCoverTitle != null)) {
+                            drawCoverPreview(c, w, h, cachedCoverBitmap, cachedCoverBlurred, cachedCoverTitle);
+                        } else {
+                            c.drawRect(0, 0, w, h, bgPaint);
+                        }
                     });
         } else {
             drawPageContent(canvas, currentPage);
+        }
+    }
+
+    private void drawCoverPreview(Canvas canvas, int w, int h, Bitmap bmp, Bitmap blur, String title) {
+        Paint cBg = new Paint();
+        cBg.setColor(Color.parseColor("#0E1016"));
+        canvas.drawRect(0, 0, w, h, cBg);
+        if (blur != null && !blur.isRecycled()) {
+            canvas.drawBitmap(blur, null, new android.graphics.RectF(0, 0, w, h), overlayBmpPaint);
+            canvas.drawColor(Color.argb(105, 10, 12, 18));
+        }
+        if (bmp != null && !bmp.isRecycled()) {
+            float bw = Math.max(1, bmp.getWidth());
+            float bh = Math.max(1, bmp.getHeight());
+            float scale = Math.min(w / bw, h / bh);
+            float dw = bw * scale, dh = bh * scale;
+            canvas.drawBitmap(bmp, null, new android.graphics.RectF((w - dw) / 2f, (h - dh) / 2f, (w + dw) / 2f, (h + dh) / 2f), overlayBmpPaint);
+        }
+        if (title != null && !title.isEmpty()) {
+            Paint scrim = new Paint();
+            scrim.setShader(new android.graphics.LinearGradient(
+                    0, h * 0.45f, 0, h,
+                    new int[]{Color.TRANSPARENT, Color.argb(180, 10, 12, 18), Color.argb(235, 10, 12, 18)},
+                    new float[]{0f, 0.55f, 1f}, android.graphics.Shader.TileMode.CLAMP));
+            canvas.drawRect(0, h * 0.45f, w, h, scrim);
+            TextPaint tp = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+            tp.setColor(Color.WHITE);
+            tp.setTypeface(Typeface.create(Typeface.SERIF, Typeface.BOLD));
+            tp.setTextSize(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 28f, getResources().getDisplayMetrics()));
+            tp.setShadowLayer(10f, 0f, 3f, Color.argb(200, 0, 0, 0));
+            StaticLayout tl = StaticLayout.Builder
+                    .obtain(title, 0, title.length(), tp, Math.max(100, w - padH * 2))
+                    .setAlignment(android.text.Layout.Alignment.ALIGN_CENTER)
+                    .setLineSpacing(0f, 1.2f)
+                    .build();
+            canvas.save();
+            canvas.translate(padH, Math.max(h * 0.15f, h - tl.getHeight() - h * 0.12f));
+            tl.draw(canvas);
+            canvas.restore();
         }
     }
 
