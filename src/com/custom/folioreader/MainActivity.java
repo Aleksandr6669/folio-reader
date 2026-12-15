@@ -118,6 +118,7 @@ public class MainActivity extends Activity {
         prefs = getSharedPreferences("folio_prefs", MODE_PRIVATE);
         langEn = prefs.getBoolean("lang_en", false);
         appBeige = prefs.getBoolean("app_beige", false);
+        AppleSheet.beigeTheme = appBeige;
 
         voiceReader = new VoiceReader(this);
         voiceReader.setVoiceId(prefs.getString("tts_voice_id", VoiceReader.VOICE_ONLINE_GOOGLE));
@@ -193,7 +194,7 @@ public class MainActivity extends Activity {
         });
 
         root = new FrameLayout(this);
-        root.setBackgroundColor(Color.parseColor("#111216"));
+        root.setBackgroundColor(appBeige ? Color.parseColor("#F4ECE0") : Color.parseColor("#111216"));
 
         buildLibraryView();
         buildBookView();
@@ -208,6 +209,10 @@ public class MainActivity extends Activity {
         refreshLibrary();
         handleIncomingIntent(getIntent());
         applyImmersiveFullscreen();
+        if (prefs.getBoolean("reopen_settings", false)) {
+            prefs.edit().putBoolean("reopen_settings", false).apply();
+            root.post(this::showBookSettingsDialog);
+        }
     }
 
     @Override
@@ -315,8 +320,12 @@ public class MainActivity extends Activity {
                 {"image", tr("Фото", "Photos")}
         };
         List<Button> filterBtns = new ArrayList<>();
+        int fActBg = appBeige ? Color.parseColor("#2B2318") : Color.WHITE;
+        int fActTxt = appBeige ? Color.parseColor("#F8F3E6") : Color.parseColor("#111216");
+        int fInactBg = appBeige ? Color.parseColor("#E4D8C3") : Color.parseColor("#1E2028");
+        int fInactTxt = appBeige ? Color.parseColor("#5C4D3C") : Color.parseColor("#D1D5DB");
         for (String[] fd : fDefs) {
-            Button fb = makeBtn(fd[1], Color.parseColor("#1E2028"), Color.parseColor("#D1D5DB"));
+            Button fb = makeBtn(fd[1], fInactBg, fInactTxt);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             lp.rightMargin = dp(8);
             fb.setLayoutParams(lp);
@@ -324,16 +333,16 @@ public class MainActivity extends Activity {
                 libFilter = fd[0];
                 for (Button x : filterBtns) {
                     boolean active = x == fb;
-                    x.setBackground(pillBg(active ? Color.WHITE : Color.parseColor("#1E2028"), 20, 0));
-                    x.setTextColor(active ? Color.parseColor("#111216") : Color.parseColor("#D1D5DB"));
+                    x.setBackground(pillBg(active ? fActBg : fInactBg, 20, 0));
+                    x.setTextColor(active ? fActTxt : fInactTxt);
                 }
                 refreshLibrary();
             });
             filterBtns.add(fb);
             filters.addView(fb);
         }
-        filterBtns.get(0).setBackground(pillBg(Color.WHITE, 20, 0));
-        filterBtns.get(0).setTextColor(Color.parseColor("#111216"));
+        filterBtns.get(0).setBackground(pillBg(fActBg, 20, 0));
+        filterBtns.get(0).setTextColor(fActTxt);
         filterScroll.addView(filters);
         libraryView.addView(filterScroll);
 
@@ -384,7 +393,7 @@ public class MainActivity extends Activity {
         emptyView = new TextView(this);
         emptyView.setText(tr("Библиотека пуста\nНажмите «+ Добавить», чтобы добавить книгу, PDF или фото",
                 "Library is empty\nTap «+ Add» to add a book, PDF or photo"));
-        emptyView.setTextColor(Color.parseColor("#8E8E93"));
+        emptyView.setTextColor(appBeige ? Color.parseColor("#7A6A56") : Color.parseColor("#8E8E93"));
         emptyView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f);
         emptyView.setGravity(Gravity.CENTER);
         emptyView.setPadding(dp(32), dp(64), dp(32), dp(64));
@@ -398,8 +407,13 @@ public class MainActivity extends Activity {
         libScrollContent.addView(bottomSpacer, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        Button fabAdd = makeBtn(tr("+ Добавить", "+ Add"), Color.parseColor("#22252C"), Color.WHITE);
-        fabAdd.setBackground(pillBg(Color.parseColor("#22252C"), 16, Color.argb(40, 255, 255, 255)));
+        Button fabAdd = makeBtn(tr("+ Добавить", "+ Add"),
+                appBeige ? Color.parseColor("#E4D8C3") : Color.parseColor("#22252C"),
+                appBeige ? Color.parseColor("#2B2318") : Color.WHITE);
+        fabAdd.setBackground(pillBg(
+                appBeige ? Color.parseColor("#E4D8C3") : Color.parseColor("#22252C"),
+                16,
+                appBeige ? Color.argb(45, 43, 35, 24) : Color.argb(40, 255, 255, 255)));
         fabAdd.setPadding(dp(20), dp(14), dp(20), dp(14));
         fabAdd.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
         fabAdd.setOnClickListener(v -> {
@@ -950,7 +964,7 @@ public class MainActivity extends Activity {
     }
 
     private void applyBarBlur(View bar, View sourceView, boolean isTop) {
-        if (bar != null) bar.setBackgroundColor(Color.parseColor("#14161C"));
+        if (bar != null) bar.setBackgroundColor(appBeige ? Color.parseColor("#EFE5D4") : Color.parseColor("#14161C"));
     }
 
     private JSONArray getBookmarks() {
@@ -1167,7 +1181,11 @@ public class MainActivity extends Activity {
                     boolean wantBeige = (idx == 1);
                     if (wantBeige != appBeige) {
                         appBeige = wantBeige;
-                        prefs.edit().putBoolean("app_beige", appBeige).apply();
+                        AppleSheet.beigeTheme = appBeige;
+                        prefs.edit()
+                                .putBoolean("app_beige", appBeige)
+                                .putBoolean("reopen_settings", true)
+                                .apply();
                         sheet.dismiss();
                         recreate();
                     }
@@ -1178,7 +1196,10 @@ public class MainActivity extends Activity {
             boolean wantEn = (idx == 1);
             if (wantEn != langEn) {
                 langEn = wantEn;
-                prefs.edit().putBoolean("lang_en", langEn).apply();
+                prefs.edit()
+                        .putBoolean("lang_en", langEn)
+                        .putBoolean("reopen_settings", true)
+                        .apply();
                 sheet.dismiss();
                 recreate();
             }
@@ -2488,20 +2509,26 @@ public class MainActivity extends Activity {
 
     private void showBookAddedModal(String fileName, String title) {
         FrameLayout modalBg = new FrameLayout(this);
-        modalBg.setBackgroundColor(Color.argb(165, 0, 0, 0));
+        modalBg.setBackgroundColor(appBeige ? Color.argb(135, 43, 35, 24) : Color.argb(165, 0, 0, 0));
         modalBg.setClickable(true);
         modalBg.setElevation(dp(24));
 
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setGravity(Gravity.CENTER_HORIZONTAL);
-        card.setBackground(pillBg(Color.parseColor("#181A22"), 26, Color.argb(45, 255, 255, 255)));
+        card.setBackground(pillBg(
+                appBeige ? Color.parseColor("#F4ECE0") : Color.parseColor("#181A22"),
+                26,
+                appBeige ? Color.argb(45, 43, 35, 24) : Color.argb(45, 255, 255, 255)));
         card.setPadding(dp(28), dp(26), dp(28), dp(26));
         card.setClickable(true);
 
         ImageView coverIv = new ImageView(this);
         coverIv.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        coverIv.setBackground(pillBg(Color.parseColor("#22252C"), 16, Color.argb(35, 255, 255, 255)));
+        coverIv.setBackground(pillBg(
+                appBeige ? Color.parseColor("#E4D8C3") : Color.parseColor("#22252C"),
+                16,
+                appBeige ? Color.argb(40, 43, 35, 24) : Color.argb(35, 255, 255, 255)));
         coverIv.setClipToOutline(true);
         coverIv.setElevation(dp(8));
         LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(dp(190), dp(266));
@@ -2518,7 +2545,7 @@ public class MainActivity extends Activity {
 
         TextView titleTv = new TextView(this);
         titleTv.setText(title != null ? title : fileName);
-        titleTv.setTextColor(Color.WHITE);
+        titleTv.setTextColor(appBeige ? Color.parseColor("#2B2318") : Color.WHITE);
         titleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f);
         titleTv.setTypeface(Typeface.DEFAULT_BOLD);
         titleTv.setGravity(Gravity.CENTER);
@@ -2533,7 +2560,9 @@ public class MainActivity extends Activity {
         btnRow.setGravity(Gravity.CENTER);
 
         final DocItem openTarget = targetItem;
-        Button openBtn = makeBtn(tr("Открыть", "Open"), Color.WHITE, Color.parseColor("#0E0F12"));
+        Button openBtn = makeBtn(tr("Открыть", "Open"),
+                appBeige ? Color.parseColor("#2B2318") : Color.WHITE,
+                appBeige ? Color.parseColor("#F8F3E6") : Color.parseColor("#0E0F12"));
         openBtn.setPadding(dp(16), dp(12), dp(16), dp(12));
         LinearLayout.LayoutParams oLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         oLp.rightMargin = dp(10);
@@ -2543,7 +2572,9 @@ public class MainActivity extends Activity {
         });
         btnRow.addView(openBtn, oLp);
 
-        Button libBtn = makeBtn(tr("Библиотека", "Library"), Color.parseColor("#2A2D38"), Color.WHITE);
+        Button libBtn = makeBtn(tr("Библиотека", "Library"),
+                appBeige ? Color.parseColor("#E4D8C3") : Color.parseColor("#2A2D38"),
+                appBeige ? Color.parseColor("#2B2318") : Color.WHITE);
         libBtn.setPadding(dp(16), dp(12), dp(16), dp(12));
         libBtn.setOnClickListener(v -> root.removeView(modalBg));
         btnRow.addView(libBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));

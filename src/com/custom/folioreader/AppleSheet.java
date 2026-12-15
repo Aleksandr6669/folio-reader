@@ -20,6 +20,8 @@ import android.widget.TextView;
  * Apple iOS / iPadOS frosted-glass bottom sheet with smooth backdrop fade + slide-up animation.
  */
 public class AppleSheet {
+    public static boolean beigeTheme = false;
+
     private final FrameLayout parentRoot;
     private final FrameLayout overlay;
     private final LinearLayout sheetCard;
@@ -32,7 +34,7 @@ public class AppleSheet {
         this.ctx = root.getContext();
 
         overlay = new FrameLayout(ctx);
-        overlay.setBackgroundColor(Color.argb(150, 0, 0, 0));
+        overlay.setBackgroundColor(beigeTheme ? Color.argb(120, 43, 35, 24) : Color.argb(150, 0, 0, 0));
         overlay.setAlpha(0f);
         overlay.setClickable(true);
         overlay.setOnClickListener(v -> dismiss());
@@ -40,10 +42,10 @@ public class AppleSheet {
         sheetCard = new LinearLayout(ctx);
         sheetCard.setOrientation(LinearLayout.VERTICAL);
         GradientDrawable bg = new GradientDrawable();
-        bg.setColor(Color.parseColor("#181A22"));
+        bg.setColor(beigeTheme ? Color.parseColor("#F4ECE0") : Color.parseColor("#181A22"));
         float r = dp(24);
         bg.setCornerRadii(new float[]{r, r, r, r, 0, 0, 0, 0});
-        bg.setStroke(dp(1), Color.argb(40, 255, 255, 255));
+        bg.setStroke(dp(1), beigeTheme ? Color.argb(45, 43, 35, 24) : Color.argb(40, 255, 255, 255));
         sheetCard.setBackground(bg);
         sheetCard.setPadding(dp(18), dp(10), dp(18), dp(22));
         sheetCard.setClickable(true); // absorb taps inside sheet
@@ -55,7 +57,7 @@ public class AppleSheet {
 
         View handle = new View(ctx);
         GradientDrawable hBg = new GradientDrawable();
-        hBg.setColor(Color.argb(120, 255, 255, 255));
+        hBg.setColor(beigeTheme ? Color.argb(90, 43, 35, 24) : Color.argb(120, 255, 255, 255));
         hBg.setCornerRadius(dp(3));
         handle.setBackground(hBg);
         LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(dp(44), dp(5));
@@ -66,7 +68,7 @@ public class AppleSheet {
         if (title != null && !title.isEmpty()) {
             TextView tv = new TextView(ctx);
             tv.setText(title);
-            tv.setTextColor(Color.WHITE);
+            tv.setTextColor(beigeTheme ? Color.parseColor("#2B2318") : Color.WHITE);
             tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f);
             tv.setTypeface(Typeface.DEFAULT_BOLD);
             tv.setGravity(Gravity.CENTER);
@@ -119,7 +121,7 @@ public class AppleSheet {
     public TextView addSectionLabel(String text) {
         TextView tv = new TextView(ctx);
         tv.setText(text.toUpperCase());
-        tv.setTextColor(Color.parseColor("#8E8E93"));
+        tv.setTextColor(beigeTheme ? Color.parseColor("#7A6A56") : Color.parseColor("#8E8E93"));
         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
         tv.setTypeface(Typeface.DEFAULT_BOLD);
         tv.setPadding(dp(4), dp(10), dp(4), dp(6));
@@ -131,9 +133,9 @@ public class AppleSheet {
         LinearLayout seg = new LinearLayout(ctx);
         seg.setOrientation(LinearLayout.HORIZONTAL);
         GradientDrawable sbg = new GradientDrawable();
-        sbg.setColor(Color.parseColor("#181A22"));
+        sbg.setColor(beigeTheme ? Color.parseColor("#E7DAC5") : Color.parseColor("#181A22"));
         sbg.setCornerRadius(dp(12));
-        sbg.setStroke(dp(1), Color.argb(28, 255, 255, 255));
+        sbg.setStroke(dp(1), beigeTheme ? Color.argb(35, 43, 35, 24) : Color.argb(28, 255, 255, 255));
         seg.setBackground(sbg);
         seg.setPadding(dp(3), dp(3), dp(3), dp(3));
 
@@ -163,24 +165,36 @@ public class AppleSheet {
 
     private void styleSegItem(TextView tv, boolean active) {
         GradientDrawable gd = new GradientDrawable();
-        gd.setColor(active ? Color.WHITE : Color.TRANSPARENT);
+        if (beigeTheme) {
+            gd.setColor(active ? Color.parseColor("#2B2318") : Color.TRANSPARENT);
+            tv.setTextColor(active ? Color.parseColor("#F8F3E6") : Color.parseColor("#5C4D3C"));
+        } else {
+            gd.setColor(active ? Color.WHITE : Color.TRANSPARENT);
+            tv.setTextColor(active ? Color.parseColor("#0E0F12") : Color.parseColor("#9CA3AF"));
+        }
         gd.setCornerRadius(dp(9));
         tv.setBackground(gd);
-        tv.setTextColor(active ? Color.parseColor("#0E0F12") : Color.parseColor("#9CA3AF"));
     }
 
     public TextView addActionRow(String label, int textColor, Runnable onClick) {
         TextView row = new TextView(ctx);
         row.setText(label);
-        row.setTextColor(textColor);
+        int resolvedColor = textColor;
+        if (beigeTheme && (textColor == Color.WHITE
+                || textColor == Color.parseColor("#D1D5DB")
+                || textColor == Color.parseColor("#A1A1AA")
+                || textColor == Color.parseColor("#9CA3AF"))) {
+            resolvedColor = Color.parseColor("#2B2318");
+        }
+        row.setTextColor(resolvedColor);
         row.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
         row.setTypeface(Typeface.DEFAULT_BOLD);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(dp(16), dp(14), dp(16), dp(14));
         GradientDrawable bg = new GradientDrawable();
-        bg.setColor(Color.parseColor("#232632"));
+        bg.setColor(beigeTheme ? Color.parseColor("#E7DAC5") : Color.parseColor("#232632"));
         bg.setCornerRadius(dp(13));
-        bg.setStroke(dp(1), Color.argb(22, 255, 255, 255));
+        bg.setStroke(dp(1), beigeTheme ? Color.argb(35, 43, 35, 24) : Color.argb(22, 255, 255, 255));
         row.setBackground(bg);
         row.setOnClickListener(v -> {
             if (onClick != null) onClick.run();
