@@ -2779,7 +2779,7 @@ public class MainActivity extends Activity {
                 } else {
                     // Photo or Book page -> convert cleanly to PDF!
                     Bitmap comp = annotateView.captureScreenshot();
-                    if (comp == null) { outDoc.close(); return; }
+                    if (comp == null) { outDoc.close(); hideCanvasLoading(); return; }
                     int pw = comp.getWidth(), ph = comp.getHeight();
                     PdfDocument.Page outPage = outDoc.startPage(new PdfDocument.PageInfo.Builder(pw, ph, 1).create());
                     outPage.getCanvas().drawBitmap(comp, 0, 0, new Paint(Paint.FILTER_BITMAP_FLAG));
@@ -2801,7 +2801,6 @@ public class MainActivity extends Activity {
                 });
             } catch (Exception e) {
                 runOnUiThread(() -> Toast.makeText(this, "Ошибка PDF: " + e.getMessage(), Toast.LENGTH_LONG).show());
-            } finally {
                 hideCanvasLoading();
             }
         }).start();
@@ -2809,6 +2808,7 @@ public class MainActivity extends Activity {
 
     private void exportScreenshot(Bitmap bmp) {
         if (bmp == null) return;
+        showCanvasLoading(tr("Экспорт страницы… ", "Exporting page… "), 1, 1);
         new Thread(() -> {
             try {
                 File tmp = new File(getCacheDir(), "screenshot.png");
@@ -2828,6 +2828,7 @@ public class MainActivity extends Activity {
                 });
             } catch (Exception e) {
                 runOnUiThread(() -> Toast.makeText(this, "Ошибка скриншота: " + e.getMessage(), Toast.LENGTH_LONG).show());
+                hideCanvasLoading();
             }
         }).start();
     }
@@ -2937,6 +2938,7 @@ public class MainActivity extends Activity {
                 }
             } catch (Exception e) {
                 runOnUiThread(() -> Toast.makeText(this, "Ошибка экспорта: " + e.getMessage(), Toast.LENGTH_LONG).show());
+                hideCanvasLoading();
             }
         }).start();
     }
@@ -3335,6 +3337,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_SAVE_PDF || requestCode == REQ_SAVE_IMAGE) hideCanvasLoading();
         if (resultCode != RESULT_OK || data == null) return;
         if (requestCode == REQ_PICK_BOOK_PHOTOS) {
             if (data.getClipData() != null) {
