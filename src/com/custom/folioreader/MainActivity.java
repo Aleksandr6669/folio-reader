@@ -99,6 +99,8 @@ public class MainActivity extends Activity {
     private ParcelFileDescriptor pdfPfd;
     private PdfRenderer pdfRenderer;
     private int pdfPageIdx = 0;
+    private int openToken = 0;
+    private boolean bookCoverIntro = false;
     private final List<DocItem> imageDocs = new ArrayList<>();
     private int imageIdx = 0;
     private boolean canvasHudVisible = false;
@@ -737,7 +739,7 @@ public class MainActivity extends Activity {
                     boolean nextCh = (pageIndex + 1 >= totalPages && currentChapters != null && currentChapterIdx + 1 < currentChapters.length());
                     bookNextBtn.setText(nextCh ? tr("След. глава →", "Next Ch. →") : tr("Вперёд →", "Next →"));
                 }
-                if (currentDocId != null) {
+                if (currentDocId != null && !bookCoverIntro) {
                     prefs.edit().putInt("pg_" + currentDocId, pageIndex).putInt("ch_" + currentDocId, currentChapterIdx).apply();
                     bookPageView.setBookmarked(isPageBookmarked(currentChapterIdx, pageIndex));
                 }
@@ -2314,6 +2316,7 @@ public class MainActivity extends Activity {
         File f = new File(libDir(), item.fileName);
         if (!f.exists()) return;
         f.setLastModified(System.currentTimeMillis());
+        bookCoverIntro = false;
         int sep = item.fileName.indexOf("__");
         currentFile = f;
         currentDocId = sep >= 0 ? item.fileName.substring(0, sep) : md5Short(item.fileName);
@@ -2324,6 +2327,12 @@ public class MainActivity extends Activity {
             new Thread(() -> {
                 try {
                     JSONObject book = BookParser.parseBook(f, item.fileName);
+                    Bitmap coverBmp = null;
+                    try {
+                        byte[] cb = BookParser.extractCoverBytes(f, f.getName());
+                        if (cb != null && cb.length > 100) coverBmp = BitmapFactory.decodeByteArray(cb, 0, cb.length);
+                    } catch (Throwable ignored) {}
+                    final Bitmap fCover = coverBmp;
                     runOnUiThread(() -> {
                         currentChapters = book.optJSONArray("chapters");
                         bookTitleTxt.setText(item.name);
@@ -2332,8 +2341,27 @@ public class MainActivity extends Activity {
                         if (currentChapters == null || currentChapterIdx >= currentChapters.length()) {
                             currentChapterIdx = 0; savedPage = 0;
                         }
-                        showScreen(1);
-                        loadCurrentChapter(savedPage);
+                        final int token = ++openToken;
+                        final int fPage = savedPage;
+                        JSONObject curCh = currentChapters != null ? currentChapters.optJSONObject(currentChapterIdx) : null;
+                        boolean atCover = curCh != null && curCh.optBoolean("isCover", false);
+                        boolean atStart = currentChapterIdx == 0 && savedPage == 0;
+                        if (!atCover && !atStart) {
+                            // Imitate the title page first, then jump to the saved reading position
+                            bookCoverIntro = true;
+                            bookPageView.setCoverPage(fCover, item.name);
+                            showScreen(1);
+                            root.postDelayed(() -> {
+                                if (token != openToken) return;
+                                bookCoverIntro = false;
+                                if (bookView.getVisibility() != View.VISIBLE) return;
+                                loadCurrentChapter(fPage);
+                            }, 650);
+                        } else {
+                            if (!atCover) bookPageView.setCoverPage(fCover, item.name);
+                            showScreen(1);
+                            loadCurrentChapter(savedPage);
+                        }
                     });
                 } catch (Exception e) {
                     runOnUiThread(() -> Toast.makeText(this, "Ошибка: " + e.getMessage(), Toast.LENGTH_LONG).show());
@@ -2344,15 +2372,47 @@ public class MainActivity extends Activity {
                 closePdf();
                 pdfPfd = ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY);
                 pdfRenderer = new PdfRenderer(pdfPfd);
-                pdfPageIdx = Math.min(pdfRenderer.getPageCount() - 1, prefs.getInt("pdf_" + currentDocId, 0));
+                final int targetPage = Math.max(0, Math.min(pdfRenderer.getPageCount() - 1, prefs.getInt("pdf_" + currentDocId, 0)));
                 canvasTitleTxt.setText(item.name);
+                final int token = ++openToken;
+                // Show the title page synchronously so the previous document never flashes
+                Bitmap cover = null;
+                synchronized (pdfLock) {
+                    try { cover = renderPdfPageLocked(0, 1150); } catch (Exception ignored) {}
+                }
+                pdfPageIdx = 0;
+                if (cover != null) {
+                    putPdfCache(0, cover, targetPage);
+                    File ov0 = new File(overlayDir(), currentDocId + "_p0.png");
+                    annotateView.setPageBitmaps(cover, ov0.exists() ? BitmapFactory.decodeFile(ov0.getAbsolutePath()) : null);
+                } else {
+                    annotateView.setPageBitmaps(null, null);
+                }
+                pdfPageLbl.setText((targetPage + 1) + " / " + pdfRenderer.getPageCount());
                 showScreen(2);
-                renderCurrentPdfPage();
+                if (targetPage == 0) {
+                    renderCurrentPdfPage();
+                } else {
+                    root.postDelayed(() -> {
+                        if (token != openToken || pdfRenderer == null || !"pdf".equals(currentKind)) return;
+                        if (pdfPageIdx != 0) return; // user already navigated
+                        pdfPageIdx = targetPage;
+                        renderCurrentPdfPage();
+                    }, 650);
+                }
             } catch (Exception e) {
                 Toast.makeText(this, "Ошибка PDF: " + e.getMessage(), Toast.LENGTH_LONG).show();
             }
         } else {
             collectImageDocs(item.fileName);
+            ++openToken;
+            Bitmap first = buildImagePage(imageIdx);
+            if (first != null) {
+                putImageCache(imageIdx, first, imageIdx);
+                annotateView.setPageBitmaps(first, null);
+            } else {
+                annotateView.setPageBitmaps(null, null);
+            }
             showScreen(2);
             renderCurrentImage();
         }
